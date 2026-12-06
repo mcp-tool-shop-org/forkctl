@@ -38,6 +38,9 @@ export const diagnoseDivergenceTool: ToolDescriptor<
   description:
     "Read-only report on how a fork's branch has diverged from its upstream. Returns status (ahead | behind | identical | diverged), aheadBy/behindBy counts, files at risk, and a fast-forward prediction. Call this BEFORE forkctl_sync to avoid surprises.",
   inputSchema: DiagnoseDivergenceInputSchema,
+  // Pure read: GitHub GET repos.get + compareCommits only. No writes, no
+  // subprocess. Reaches the GitHub API, so the world is open.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.fork);

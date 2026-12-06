@@ -18,6 +18,12 @@ export const bootstrapTool: ToolDescriptor<BootstrapInput, BootstrapOutput> = {
   description:
     "Apply a bootstrap profile (contributor | starter-kit | internal-seed | client-delivery | experiment) to a freshly-created destination repo. Each profile is a sequence of executable + advisory aftercare steps. Set apply=false for dry-run.",
   inputSchema: BootstrapInputSchema,
+  // apply=true executes profile steps that write to the destination repo via the
+  // GitHub API (create files, set visibility/branch protection) — not read-only.
+  // Steps are additive/convergent (file steps skip when present), so not
+  // destructive, and re-running settles to the same state, so idempotent.
+  // Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const dest = parseRepoRef(input.destination);

@@ -28,6 +28,9 @@ export const scanDriftTool: ToolDescriptor<ScanDriftInput, ScanDriftOutput> = {
   description:
     "Scan a destination repo for hardcoded local paths, leaked secrets, and stale references to the source owner. Reports per-file findings with severity.",
   inputSchema: ScanDriftInputSchema,
+  // Pure read: only GitHub GET getContent calls. No writes, no subprocess.
+  // Reaches the GitHub API, so the world is open.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const dest = parseRepoRef(input.destination);

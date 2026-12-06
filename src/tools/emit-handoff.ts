@@ -25,6 +25,9 @@ export const emitHandoffTool: ToolDescriptor<EmitHandoffInput, HandoffArtifact> 
   description:
     "Emit a single, truthful handoff artifact for a destination repo: clone commands, upstream-wiring commands (if source provided), drift caveats, and the recommended next action. Designed to be the one thing forkctl returns at the end of an adoption flow.",
   inputSchema: EmitHandoffInputSchema,
+  // Pure read: formats clone/upstream commands from its input in memory. No
+  // octokit, no subprocess, no writes — and no external call, so closed world.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: (input) =>
     safe(async () => {
       const dest = parseRepoRef(input.destination);

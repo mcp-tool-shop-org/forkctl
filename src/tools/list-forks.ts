@@ -24,6 +24,9 @@ export const listForksTool: ToolDescriptor<ListForksInput, ListForksOutput> = {
   description:
     "List forks. With source=owner/repo, lists forks of that repo. Without source, lists the authenticated user's owned forks. Returns full_name, parent, defaultBranch, visibility, archived, and last push time.",
   inputSchema: ListForksInputSchema,
+  // Pure read: paginated GitHub GET listing only. No writes, no subprocess.
+  // Reaches the GitHub API, so the world is open.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const forks = input.source

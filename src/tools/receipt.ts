@@ -18,6 +18,9 @@ export const receiptTool: ToolDescriptor<ReceiptInput, Receipt> = {
   description:
     "Get a machine-readable receipt for any forkctl operation: the operation record + every audit entry that referenced it, plus a one-line summary. Use this as the canonical proof of what forkctl did.",
   inputSchema: ReceiptInputSchema,
+  // Pure read: reads the local SQLite operation + audit rows only. No writes,
+  // no subprocess, no network — local store, so closed world.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: (input, ctx) =>
     safe(async () => {
       const op = ctx.operations.get(input.operationId);

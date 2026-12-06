@@ -34,6 +34,12 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
   description:
     "Apply a rename plan to the target repo. Takes a snapshot first (git stash or file tree), then executes layers A→B→C→D→E in order, and writes a receipt. Rollback available via forkctl_rename_rollback.",
   inputSchema: RenameApplyInputSchema,
+  // Not read-only: spawns git (snapshot/stash), rewrites source files in place
+  // across layers, may regenerate lockfiles, and writes a receipt. Rewriting and
+  // moving existing files in place is a destructive update. Re-applying is not a
+  // safe no-op (the `from` token is already gone / plan goes stale), so not
+  // idempotent. Local filesystem + local git/npm only — closed world.
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   handler: async (input) => {
     const logger = buildLogger({ defaultLevel: "info", baseFields: { tool: "forkctl_rename_apply" } });
     const repoRoot = path.resolve(input.path);

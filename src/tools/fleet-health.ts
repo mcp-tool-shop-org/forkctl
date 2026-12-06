@@ -34,6 +34,9 @@ export const fleetHealthTool: ToolDescriptor<FleetHealthInput, FleetHealthOutput
   description:
     "Health-check a set of forks. For each: resolves upstream, computes ahead/behind via the compare API, and produces a one-line health note. Sorts diverged + behind to the top so you see what needs attention first.",
   inputSchema: FleetHealthInputSchema,
+  // Pure read: GitHub GET repos.get + compare (and optional fork listing) only.
+  // No writes, no subprocess. Reaches the GitHub API, so the world is open.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const inputs = input.forks ?? (await listMyForkRefs(ctx.octokit, input.limit));

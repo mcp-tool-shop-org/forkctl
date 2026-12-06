@@ -10,6 +10,9 @@ export const assessTool: ToolDescriptor<AssessInput, AdoptionReport> = {
   description:
     "Score a GitHub repo's adoption-readiness. Returns weighted score (0–100), per-category scores, blockers with fixes, strengths, and the top 5 next actions.",
   inputSchema: AssessInputSchema,
+  // Pure read: only GitHub GET calls (fetchSnapshot). No subprocess, no file or
+  // state write. Reaches the GitHub API, so the world is open.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.repo);

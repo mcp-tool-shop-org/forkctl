@@ -68,6 +68,11 @@ export const makeForkableTool: ToolDescriptor<MakeForkableInput, MakeForkablePla
   description:
     "Generate a patch plan that fixes the top adoption-readiness blockers for a source repo. Default mode is `plan` (no writes). Set mode=`pr` to open a branch and PR with the generated changes.",
   inputSchema: MakeForkableInputSchema,
+  // mode=pr creates a branch, commits new files, and opens a PR via the GitHub
+  // API (writes) — so not read-only. Every write is additive (new branch/files/
+  // PR, never deletes), so not destructive. A second identical run fails to open
+  // the duplicate PR rather than no-op'ing, so not idempotent. Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.repo);

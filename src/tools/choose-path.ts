@@ -31,6 +31,9 @@ export const choosePathTool: ToolDescriptor<ChoosePathInput, ChoosePathOutput> =
   description:
     "Recommend the right duplication path (fork | template | import | clone_detached) for a given source repo and adoption goal. Considers fork policy and template availability.",
   inputSchema: ChoosePathInputSchema,
+  // Pure read: GitHub GET calls only (fetchSnapshot + resolveForkPolicy). No
+  // writes, no subprocess. Reaches the GitHub API, so the world is open.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.repo);

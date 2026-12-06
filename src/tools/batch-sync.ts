@@ -30,6 +30,11 @@ export const batchSyncTool: ToolDescriptor<BatchSyncInput, BatchSyncOutput> = {
   description:
     "Sync multiple forks in sequence (rate-limit-friendly). Stops after `failFastAfter` consecutive failures (conflict or error). Conflicts are surfaced as 'conflict' outcomes — never force-pushed. Use forkctl_propose_sync_pr to resolve.",
   inputSchema: BatchSyncInputSchema,
+  // Writes: runs merge-upstream against each fork via the GitHub API — not
+  // read-only. Fast-forward/merge only, never force-push, so additive (not
+  // destructive). Re-running already-synced forks returns "none" with no further
+  // effect, so idempotent. Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const results: BatchSyncResult[] = [];

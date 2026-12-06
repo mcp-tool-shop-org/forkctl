@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-06
+
+### Fixed
+- Required explicit 4-hint `ToolHints` across all 22 MCP tools ([#24](https://github.com/mcp-tool-shop-org/forkctl/pull/24)).
+- Added M8ven Live Score badge ([#23](https://github.com/mcp-tool-shop-org/forkctl/pull/23)), resolved `minimatch`/`cross-spawn`/`site/` advisories ([#20, #21]), and pinned Atlas 1.28.0 ([#22](https://github.com/mcp-tool-shop-org/forkctl/pull/22)).
+
 ## [2.1.1] - 2026-11-07
 
 - Security: updated the dependencies that shipped with known advisories. `devalue` 5.9.3+ (GHSA-j22f-vq7h-c4qm, GHSA-mcm9-63f2-9j32), `brace-expansion`, and, in the packages that gate the build, `hono`, `@hono/node-server`, `body-parser`, `fast-uri`, `qs`, `vite` and `vitest`. `npm audit` at the high level is clean.

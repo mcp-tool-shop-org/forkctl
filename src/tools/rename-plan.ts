@@ -28,6 +28,11 @@ export const renamePlanTool: ToolDescriptor<RenamePlanInput, RenamePlanOutput> =
   description:
     "Build a read-only rename plan: detect casing variants of `from`, enumerate every file that would change across identity/symbols/textual/post layers, and write a reviewable JSON + diff artifact under .forkctl/.",
   inputSchema: RenamePlanInputSchema,
+  // Not read-only: it writes reviewable artifacts (.forkctl/rename-plan.json +
+  // .diff) and GCs old snapshots on disk. It never touches source files, and a
+  // re-run overwrites the same deterministic artifacts, so additive (not
+  // destructive) and idempotent. Local filesystem only — closed world.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async (input) => {
     const logger = buildLogger({ defaultLevel: "info", baseFields: { tool: "forkctl_rename_plan" } });
     const repoRoot = path.resolve(input.path);

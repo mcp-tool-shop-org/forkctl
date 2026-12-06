@@ -14,7 +14,8 @@ import { findTool, TOOLS } from "./tools/registry.js";
 import { VERSION } from "./index.js";
 
 /**
- * MCP stdio server. Exposes all 18 forkctl tools.
+ * MCP stdio server. Exposes all 22 forkctl tools, each with its four MCP
+ * behavior hints (readOnly/destructive/idempotent/openWorld).
  *
  * Launched by an MCP client (e.g. Claude Code) via:
  *   command: npx
@@ -31,6 +32,9 @@ async function main(): Promise<void> {
   const operations = new Operations(db);
   const ctx = { octokit, db, operations };
 
+  // Advertise every tool with all four MCP behavior hints. `annotations` is
+  // emitted verbatim from each descriptor, so `tools/list` exposes the
+  // readOnly/destructive/idempotent/openWorld hints for 100% of tools.
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: TOOLS.map((t) => ({
       name: t.name,
@@ -39,6 +43,7 @@ async function main(): Promise<void> {
         string,
         unknown
       >,
+      annotations: t.annotations,
     })),
   }));
 

@@ -13,6 +13,9 @@ export const auditLogTool: ToolDescriptor<AuditLogInput, AuditLogOutput> = {
   description:
     "Query the append-only audit log. Filter by tool, operationId, ok flag, or sinceMs (epoch). Inputs are redacted at write time — tokens and known secret keys never land in the log.",
   inputSchema: AuditLogInputSchema,
+  // Pure read: queries the local SQLite audit log only. No writes, no
+  // subprocess, no network — local store, so closed world.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: (input, ctx) =>
     safe(async () => {
       const log = new AuditLog(ctx.db);

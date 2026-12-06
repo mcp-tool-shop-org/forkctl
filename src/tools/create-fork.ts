@@ -34,6 +34,11 @@ export const createForkTool: ToolDescriptor<CreateForkInput, CreateForkOutput> =
   description:
     "Start an async fork of a source repo. Runs fork-policy preflight, kicks off the GitHub fork, and returns an operation_id. Poll forkctl_check_operation to track readiness (forks can take up to 5 minutes per GitHub docs).",
   inputSchema: CreateForkInputSchema,
+  // Writes: records a local operation row and calls the GitHub fork API — not
+  // read-only. Creating a fork is additive (no existing data overwritten), so
+  // not destructive. Each call records a fresh operation and re-POSTs, so not
+  // idempotent. Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.source);

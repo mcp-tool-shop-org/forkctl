@@ -24,6 +24,11 @@ export const syncTool: ToolDescriptor<SyncInput, SyncOutput> = {
   description:
     "Sync a fork branch with its upstream parent via POST /repos/{owner}/{repo}/merge-upstream. Reports the merge type (fast-forward | merge | none) honestly. On conflict, surfaces SYNC_CONFLICT — call forkctl_propose_sync_pr to open a PR-based sync.",
   inputSchema: SyncInputSchema,
+  // Writes: merge-upstream advances the fork branch via the GitHub API — not
+  // read-only. It fast-forwards/merges and never force-pushes, so additive (not
+  // destructive). Re-running once in sync returns merge_type "none" with no
+  // further effect, so idempotent. Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.fork);

@@ -32,6 +32,11 @@ export const createFromTemplateTool: ToolDescriptor<
   description:
     "Create a new repository from a template using POST /repos/{owner}/{repo}/generate. Returns an operation_id to poll. Best for starter-kits and per-client copies where you do NOT want an upstream link.",
   inputSchema: CreateFromTemplateInputSchema,
+  // Writes: records a local operation row and calls the GitHub template-generate
+  // API — not read-only. Generating a new repo is additive, so not destructive.
+  // Each call records a fresh operation and tries to create a new repo, so not
+  // idempotent. Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner: templateOwner, repo: templateRepo } = parseRepoRef(input.template);

@@ -21,6 +21,12 @@ export const renameRollbackTool: ToolDescriptor<RenameRollbackInput, RenameRollb
   description:
     "Restore a repo from the latest rename snapshot (git reset + stash pop for git repos; file-tree restore otherwise). Pass snapshotId to target a specific snapshot.",
   inputSchema: RenameRollbackInputSchema,
+  // Not read-only: spawns git reset --hard + stash pop (or overwrites the working
+  // tree from a file snapshot). Discarding current working-tree state to restore
+  // the snapshot is a destructive update. A second rollback is not a clean no-op
+  // (the stash is already popped), so not idempotent. Local filesystem + local
+  // git only — closed world.
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   handler: async (input) => {
     const logger = buildLogger({ defaultLevel: "info", baseFields: { tool: "forkctl_rename_rollback" } });
     const repoRoot = path.resolve(input.path);

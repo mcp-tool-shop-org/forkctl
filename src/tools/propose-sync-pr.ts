@@ -29,6 +29,11 @@ export const proposeSyncPrTool: ToolDescriptor<ProposeSyncPrInput, ProposeSyncPr
   description:
     "Open a PR-based sync from upstream into a fork's branch. Use when forkctl_sync returns SYNC_CONFLICT. Creates a fork-side branch at the upstream's HEAD SHA and opens a PR you can resolve interactively. Never force-pushes.",
   inputSchema: ProposeSyncPrInputSchema,
+  // Writes: creates a fork-side branch and opens a PR via the GitHub API — not
+  // read-only. Both are additive and it never force-pushes, so not destructive.
+  // A second identical run fails to open the duplicate PR rather than no-op'ing,
+  // so not idempotent. Reaches GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.fork);

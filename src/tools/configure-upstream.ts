@@ -33,6 +33,11 @@ export const configureUpstreamTool: ToolDescriptor<
   description:
     "Wire upstream sync between a fork and its source. Returns the local git remote commands (which the API cannot run for you) and optionally installs a sync-upstream GitHub Actions workflow that runs `gh repo sync` on a daily cron.",
   inputSchema: ConfigureUpstreamInputSchema,
+  // installWorkflow=true writes a .github/workflows file to the destination repo
+  // via the GitHub API — not read-only. Adding the workflow is additive and
+  // skipped when it already exists, so not destructive and idempotent. Reaches
+  // GitHub.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const dest = parseRepoRef(input.destination);

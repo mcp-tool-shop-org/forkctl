@@ -18,6 +18,11 @@ export const checkOperationTool: ToolDescriptor<CheckOperationInput, OperationRe
   description:
     "Get the status of an async operation by id. For pending fork/template operations, performs a single readiness probe against GitHub and updates state if the destination is now accessible. Idempotent — call as often as you like.",
   inputSchema: CheckOperationInputSchema,
+  // Writes local state: a pending op is probed against GitHub and transitioned
+  // to succeeded/failed in the store — not read-only. The transition is a
+  // convergent state update, not destruction, so not destructive. Once resolved
+  // further calls no-op, so idempotent. Probes GitHub, so the world is open.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const op = ctx.operations.get(input.operationId);

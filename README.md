@@ -12,6 +12,8 @@
   <a href="https://mcp-tool-shop-org.github.io/forkctl/"><img src="https://img.shields.io/badge/Landing-Page-2563eb" alt="Landing Page"></a>
 </p>
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/mcp-tool-shop-org/forkctl)](https://m8ven.ai/mcp/mcp-tool-shop-org/forkctl?s=readme)
+
 > Adoption control plane for GitHub repos. Not a fork wrapper — an end-to-end layer that assesses adoption-readiness, chooses the right duplication path, executes it as a tracked async operation, leaves the result runnable, keeps it synced over time, and — new in v1.1.0 — renames it coherently when you're ready to call it your own.
 
 ## What's new in v1.1.0

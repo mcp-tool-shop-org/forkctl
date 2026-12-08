@@ -11,6 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://mcp-tool-shop-org.github.io/forkctl/"><img src="https://img.shields.io/badge/Landing-Page-2563eb" alt="Landing Page"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mcp-tool-shop-org/forkctl"><img src="https://api.scorecard.dev/projects/github.com/mcp-tool-shop-org/forkctl/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/17798"><img src="https://www.bestpractices.dev/projects/17798/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/mcp-tool-shop-org/forkctl)](https://m8ven.ai/mcp/mcp-tool-shop-org/forkctl?s=readme)

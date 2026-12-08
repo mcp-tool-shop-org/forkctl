@@ -92,7 +92,7 @@ const REDACTION_PATTERNS: { pattern: RegExp; replacement: string }[] = [
   // GitHub tokens (ghp_, gho_, ghu_, ghs_, ghr_, github_pat_)
   { pattern: /\b(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{16,}\b/g, replacement: "[redacted-token]" },
   // Bearer/authorization headers that may have been echoed back in error text
-  { pattern: /\b[Bb]earer\s+[A-Za-z0-9._\-]+/g, replacement: "Bearer [redacted-token]" },
+  { pattern: /\b[Bb]earer\s+[A-Za-z0-9._\-+/=]+/g, replacement: "Bearer [redacted-token]" },
   // OpenAI keys
   { pattern: /\bsk-(proj-)?[A-Za-z0-9_\-]{20,}\b/g, replacement: "[redacted-key]" },
   // AWS access keys

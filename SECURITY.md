@@ -1,5 +1,13 @@
 # Security Policy
 
+## Supported Versions
+
+| Version | Supported |
+|---------|-----------|
+| 2.x     | Yes       |
+| 1.x     | Security fixes only |
+| < 1.0   | No        |
+
 ## Threat model
 
 Forkctl is an MCP server and CLI that takes a GitHub token and operates on
@@ -25,7 +33,19 @@ repositories on the user's behalf. Its threat model is:
 
 ## Reporting a vulnerability
 
-Report security issues by opening a [private security advisory](https://github.com/mcp-tool-shop-org/forkctl/security/advisories/new).
+Report security issues privately by opening a [private security advisory](https://github.com/mcp-tool-shop-org/forkctl/security/advisories/new) or by email at **64996768+mcp-tool-shop@users.noreply.github.com**.
 Do not file public issues for security problems.
 
-We aim to acknowledge within 72 hours and ship a fix or mitigation within 14 days for high-severity reports.
+Include:
+- Description of the vulnerability
+- Steps to reproduce
+- Version affected
+- Potential impact
+
+### Response timeline
+
+| Action | Target |
+|--------|--------|
+| Acknowledge report | 48 hours |
+| Assess severity | 7 days |
+| Release fix / coordinated disclosure | 90 days |

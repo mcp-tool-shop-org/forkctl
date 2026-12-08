@@ -68,12 +68,16 @@ export const packageJsonEditor: IdentityEditor = {
       } catch {
         continue;
       }
-      let json: Record<string, unknown>;
+      let parsed: unknown;
       try {
-        json = JSON.parse(raw);
+        parsed = JSON.parse(raw);
       } catch {
         continue;
       }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        continue;
+      }
+      const json = parsed as Record<string, unknown>;
       const changes: RenameChange[] = [];
       let mutated = false;
 

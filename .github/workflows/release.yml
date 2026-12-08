@@ -1,108 +1,283 @@
+# Release — publish @mcptoolshop/forkctl to npm via OIDC Trusted Publishing
+# and seal a signed, attested immutable GitHub Release (draft-first).
+#
+# This file is named `release.yml` to match the npm Trusted Publisher binding
+# configured for this package (npmjs.com -> @mcptoolshop/forkctl -> Settings
+# -> Trusted Publishers -> mcp-tool-shop-org/forkctl, workflow `release.yml`).
+# Auth is OIDC — there is intentionally NO NODE_AUTH_TOKEN.
+#
+# Compensators (irreversible actions — NO skip allowed):
+#   | Action                  | Undo                                                         | Post-rollback state            | Owner         |
+#   |-------------------------|--------------------------------------------------------------|--------------------------------|---------------|
+#   | npm publish <version>   | `npm deprecate @mcptoolshop/forkctl@<v> "broken — use <prev>"`| version still on registry but  | mcp-tool-shop |
+#   |                         | (npm forbids unpublish after 72h / for depended-on pkgs);     | marked deprecated; consumers   |               |
+#   |                         | then publish a fixed patch <v+1>.                            | pin to <prev>; ship <v+1>.     |               |
+#   | GitHub Release seal     | Draft-first: assets & Cosign bundles upload while draft;     | release remains sealed as      | mcp-tool-shop |
+#   |                         | once sealed, edit notes to warn consumers and ship <v+1>     | immutable provenance record.   |               |
+#   |                         | rather than mutating.                                        |                                |               |
+
 name: Release
 
-# Publishes @mcptoolshop/forkctl to npm via OIDC trusted publishing (no token)
-# when a GitHub Release is published. The npm Trusted Publisher must be bound to
-# THIS file name (release.yml); renaming it breaks the binding.
-#
-# Added 2026-10-15: 2.1.0 was the last version on npm, published by hand. 2.1.1
-# was bumped and its CHANGELOG entry written, but the repo had no release path,
-# so this file is that path. It fires on `release: published` (the org rule for
-# release workflows), so it never runs on a push and does not count against the
-# two-workflow cap.
-#
-# Standards compliance (org workflow standards, 0-3):
-#   PIN_PER_STEP 2       actions and Node are pinned; npm >= 11.5 is installed
-#                        in a sandbox (the version OIDC auth needs).
-#   ANDON_AUTHORITY 2    the tag/version check, `npm ci` and `prepublishOnly`
-#                        (npm run verify: typecheck, test, build) each stop the
-#                        job before anything is published.
-#   NAMED_COMPENSATORS 2 the table below, with an owner for each action.
-#   DECOMPOSE_BY_SECRETS 2  publishing is its own file; CI stays in ci.yml.
-#   UNCERTAINTY_GATED_HUMANS 2  a person publishes the GitHub Release; nothing
-#                        here starts on its own.
-#   EXTERNAL_VERIFIER    n/a: no specialized claims.
-#
-# Compensators (mandatory; the publish below is irreversible):
-#
-#   Action: npm publish --provenance --access public
-#   Undo:   Within npm's ~72-hour window, and only if nothing depends on it yet:
-#             npm unpublish @mcptoolshop/forkctl@<version>
-#           Outside it, the realistic case, deprecate it:
-#             npm deprecate @mcptoolshop/forkctl@<version> "<reason> -- use <next> instead"
-#           Post-rollback state: the tarball persists and existing installs keep
-#           resolving it; new installs show the deprecation and it stops being
-#           offered as latest. Nothing undoes an install already made.
-#           Owner: mcp-tool-shop (npm account holder and GitHub org owner).
-#
-#   Action: the GitHub Release itself (published by a person, before this runs)
-#   Undo:   Keep the tag and Release (npm provenance is bound to that tag and
-#           commit) and mark it instead:
-#             gh release edit <tag> --notes "Superseded by vX.Y.Z -- do not use"
-#           Delete it (gh release delete <tag> --yes, plus --cleanup-tag) only if
-#           nothing was published against it.
-#           Owner: mcp-tool-shop (GitHub org owner).
-
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to publish (e.g. v2.1.1); its GitHub Release must already exist'
+        description: "Existing release tag (e.g. v2.1.2) to verify or release"
         required: true
+        type: string
+      dry_run:
+        description: "Prove verify/audit/pack gates without publishing or creating a release"
+        required: false
+        type: boolean
+        default: true
 
-permissions:
-  contents: read
-  id-token: write   # npm provenance and OIDC trusted-publishing auth
+permissions: {}
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.event.inputs.tag }}
-  cancel-in-progress: false   # never cancel a publish mid-flight
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish to npm
+  verify:
+    name: Verify tag, typecheck, test, build & audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
+          node-version: "24"
+          package-manager-cache: false
 
-      - name: Install npm >=11.5 in a sandbox for OIDC trusted-publishing auth
-        run: |
-          # Node 22 ships npm 10.9, which signs provenance but cannot negotiate
-          # the OIDC auth path (the PUT returns a misleading 404). An in-place
-          # `npm i -g npm@latest` races the bundled arborist and breaks, so
-          # install it into a sandbox dir and shadow the system npm via PATH.
-          SANDBOX="$HOME/.npm-cli-sandbox"
-          mkdir -p "$SANDBOX"
-          pushd "$SANDBOX" >/dev/null
-          echo '{"name":"npm-cli-sandbox","version":"0.0.0","private":true}' > package.json
-          npm install --no-save --no-audit --no-fund --silent npm@11.21.1
-          popd >/dev/null
-          echo "$SANDBOX/node_modules/.bin" >> "$GITHUB_PATH"
-          "$SANDBOX/node_modules/.bin/npm" --version
-
-      - name: Verify the tag matches package.json
+      - name: Resolve release tag
+        id: tag
         env:
-          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          echo "Tag: ${TAG} | package.json: ${PKG_VERSION}"
-          if [ "${TAG#v}" != "${PKG_VERSION}" ]; then
-            echo "::error::Tag ${TAG} does not match package.json version ${PKG_VERSION}"
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify tag matches package.json version
+        env:
+          RESOLVED_TAG: ${{ steps.tag.outputs.tag }}
+          RESOLVED_VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          echo "Tag ${RESOLVED_TAG} -> ${RESOLVED_VERSION}; package ${PKG_VERSION}"
+          if [ "${RESOLVED_TAG}" = "${RESOLVED_VERSION}" ]; then
+            echo "::error::Release tag '${RESOLVED_TAG}' must start with 'v' (expected v${PKG_VERSION})"
+            exit 1
+          fi
+          if [ "${PKG_VERSION}" != "${RESOLVED_VERSION}" ]; then
+            echo "::error::Tag ${RESOLVED_VERSION} does not match package.json version ${PKG_VERSION}"
             exit 1
           fi
 
-      - run: npm ci
+      - name: Install dependencies
+        run: npm ci
 
-      # `prepublishOnly` runs `npm run verify` (typecheck, test, build) first,
-      # so a red verify stops the publish.
-      - name: Publish to npm with provenance (OIDC trusted publisher, no token)
-        run: npm publish --provenance --access public
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+      - name: Typecheck + test + build
+        run: npm run verify
+
+      - name: npm pack dry-run (verify tarball shape)
+        run: npm pack --dry-run
+
+  stage-draft:
+    name: Attest, sign & stage draft GitHub Release
+    needs: verify
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build distributable output
+        run: npm run build
+
+      - name: Pack release tarball and checksums
+        env:
+          PKG_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          mkdir -p dist-tarballs
+          npm pack --pack-destination "$GITHUB_WORKSPACE/dist-tarballs"
+          pushd dist-tarballs >/dev/null
+          sha256sum *.tgz > "checksums-${PKG_VERSION}.txt"
+          cat "checksums-${PKG_VERSION}.txt"
+          popd >/dev/null
+
+      - name: Attest SLSA build provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist-tarballs/*"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Keyless Cosign sign release artifacts (.sigstore.json)
+        run: |
+          set -euo pipefail
+          for artifact in dist-tarballs/*.tgz dist-tarballs/checksums-*.txt; do
+            cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "${artifact}"
+          done
+          ls -la dist-tarballs
+
+      - name: Extract release notes and create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          PKG_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$(mktemp)"
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            const out = process.argv[2];
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const headerPrefix = `## [${ver}]`;
+            const start = lines.findIndex((l) => l.startsWith(headerPrefix) || l.startsWith(`## ${ver}`));
+            let body = "";
+            if (start !== -1) {
+              let end = lines.length;
+              for (let i = start + 1; i < lines.length; i += 1) {
+                if (lines[i].startsWith("## ")) {
+                  end = i;
+                  break;
+                }
+              }
+              body = lines.slice(start + 1, end).join("\n").trim();
+            }
+            const finalNotes = body || `Release ${ver}`;
+            fs.writeFileSync(out, finalNotes + "\n", "utf8");
+          ' "${PKG_VERSION}" "${NOTES_FILE}"
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq '.isDraft')"
+            if [ "${IS_DRAFT}" = "true" ]; then
+              gh release upload "${TAG}" dist-tarballs/* --clobber --repo "${GITHUB_REPOSITORY}"
+            else
+              echo "::error::Immutable release ${TAG} is already published; refusing to mutate it."
+              rm -f "${NOTES_FILE}"
+              exit 1
+            fi
+          else
+            gh release create "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --draft \
+              --verify-tag \
+              --title "forkctl ${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              dist-tarballs/*
+          fi
+          rm -f "${NOTES_FILE}"
+
+  publish-npm:
+    name: Publish to npm via OIDC
+    needs: stage-draft
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Strip _authToken from npmrc so OIDC can exchange
+        run: |
+          unset NODE_AUTH_TOKEN
+          for rc in "${NPM_CONFIG_USERCONFIG:-}" "$HOME/.npmrc" .npmrc; do
+            if [ -n "$rc" ] && [ -f "$rc" ]; then
+              sed -i '/_authToken/d' "$rc"
+            fi
+          done
+
+      - name: Verify bundled npm supports OIDC trusted publishing (>= 11.5.0)
+        run: |
+          NPM_VER="$(npm --version)"
+          echo "Bundled npm version: ${NPM_VER}"
+          node -e '
+            const ver = process.argv[1];
+            const [maj, min] = ver.split(".").map((n) => Number.parseInt(n, 10));
+            if (!Number.isFinite(maj) || !Number.isFinite(min) || maj < 11 || (maj === 11 && min < 5)) {
+              console.error(`::error::npm >= 11.5.0 is required for OIDC trusted publishing, got ${ver}`);
+              process.exit(1);
+            }
+          ' "${NPM_VER}"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Publish to npm with provenance (OIDC trusted publisher)
+        env:
+          PKG_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          if npm view "@mcptoolshop/forkctl@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::@mcptoolshop/forkctl@${PKG_VERSION} is already published on npm; skipping publish."
+          else
+            npm publish --provenance --access public
+          fi
+
+  publish-release:
+    name: Seal immutable GitHub Release
+    needs: publish-npm
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Publish draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          IS_DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          if [ "$IS_DRAFT" = "true" ]; then
+            gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+          fi

@@ -12,17 +12,20 @@ import { isInExcludedDir } from "./exclusions.js";
 export function matchGlob(pattern: string, relPath: string): boolean {
   // Normalize to POSIX.
   const p = relPath.split(path.sep).join("/");
-  // Escape regex metachars except * and ?.
+  // Escape regex metachars except * and ?, then translate glob wildcards in a
+  // single pass so `**` -> `.*` is not re-expanded by `*` -> `[^/]*`.
   const re = new RegExp(
     "^" +
       pattern
         .split(path.sep)
         .join("/")
         .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*\*\//g, "(?:.*/)?")
-        .replace(/\*\*/g, ".*")
-        .replace(/\*/g, "[^/]*")
-        .replace(/\?/g, "[^/]") +
+        .replace(/\*\*\/|\*\*|\*|\?/g, (tok) => {
+          if (tok === "**/") return "(?:.*/)?";
+          if (tok === "**") return ".*";
+          if (tok === "*") return "[^/]*";
+          return "[^/]";
+        }) +
       "$",
   );
   return re.test(p);

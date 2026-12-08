@@ -178,21 +178,47 @@ export function rewriteIdentifierVariants(
   name: string,
   variants: VariantSet,
 ): string | null {
+  if (name.length === 0) return null;
   const enabled = Object.values(variants)
     .filter((v) => v.enabled)
     .sort((a, b) => b.from.length - a.from.length);
-  let current = name;
-  let changed = false;
+  const matchers: { re: RegExp; to: string }[] = [];
+  const seenFrom = new Set<string>();
   for (const v of enabled) {
+    if (seenFrom.has(v.from)) continue;
+    seenFrom.add(v.from);
     const re = buildIdentifierBoundaryRegex(v.from);
-    if (!re) continue;
-    const next = current.replace(re, () => {
-      changed = true;
-      return v.to;
-    });
-    current = next;
+    if (re) matchers.push({ re, to: v.to });
   }
-  return changed ? current : null;
+  if (matchers.length === 0) return null;
+
+  // Single-pass scan over the original identifier so replacement text is never
+  // re-matched by another variant (e.g. `foo` -> `foo-v2` or `my-foo`).
+  let cursor = 0;
+  let out = "";
+  let matched = false;
+  while (cursor <= name.length) {
+    let bestIndex = Infinity;
+    let bestLen = 0;
+    let bestTo = "";
+    for (const m of matchers) {
+      m.re.lastIndex = cursor;
+      const hit = m.re.exec(name);
+      if (!hit) continue;
+      if (hit.index < bestIndex || (hit.index === bestIndex && hit[0].length > bestLen)) {
+        bestIndex = hit.index;
+        bestLen = hit[0].length;
+        bestTo = m.to;
+      }
+    }
+    if (bestIndex === Infinity) break;
+    out += name.slice(cursor, bestIndex) + bestTo;
+    matched = true;
+    cursor = bestIndex + Math.max(bestLen, 1);
+  }
+  if (!matched) return null;
+  out += name.slice(cursor);
+  return out;
 }
 
 /**

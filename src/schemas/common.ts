@@ -6,7 +6,14 @@ export const RepoRefSchema = z
   .min(3)
   .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, {
     message: 'Repo reference must be "owner/repo".',
-  });
+  })
+  .refine(
+    (ref) => {
+      const [owner, repo] = ref.split("/");
+      return owner !== "." && owner !== ".." && repo !== "." && repo !== "..";
+    },
+    { message: 'Repo reference cannot use "." or ".." as owner or repo.' },
+  );
 
 export const GoalSchema = z.enum([
   "contribute_upstream",

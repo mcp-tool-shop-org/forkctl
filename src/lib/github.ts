@@ -243,7 +243,9 @@ export function parseRepoRef(ref: string, context?: { field?: string; hint?: str
   }
   const trimmed = ref.trim();
   const match = trimmed.match(/^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/);
-  if (!match) {
+  const owner = match?.[1];
+  const repo = match?.[2];
+  if (!match || !owner || !repo || owner === "." || owner === ".." || repo === "." || repo === "..") {
     throw new ForkctlError(
       "BAD_REPO_REF",
       `Invalid repo reference: "${ref}"${context?.field ? ` (field: ${context.field})` : ""}`,
@@ -255,5 +257,5 @@ export function parseRepoRef(ref: string, context?: { field?: string; hint?: str
       },
     );
   }
-  return { owner: match[1]!, repo: match[2]! };
+  return { owner, repo };
 }

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-08
+
+### Security
+- Added OpenSSF Scorecard workflow (`scorecard.yml`) and OpenSSF Best Practices passing badge ([#26](https://github.com/mcp-tool-shop-org/forkctl/pull/26), [#28](https://github.com/mcp-tool-shop-org/forkctl/pull/28)).
+- Hardened CI, Pages, and Release workflows with SHA-pinned GitHub Actions, minimal per-job permissions, `persist-credentials: false`, Dependabot config, SLSA build provenance attestation, and keyless Cosign artifact signing ([#27](https://github.com/mcp-tool-shop-org/forkctl/pull/27)).
+- Hardened `RepoRefSchema`/`parseRepoRef` (rejecting `.`/`..` path segments), `package-json` identity parsing, single-pass glob translation (`matchGlob`), and single-pass identifier variant rewriting (`rewriteIdentifierVariants`), backed by `fast-check` property-based fuzz tests (`tests/fuzz.test.ts`) and updated `SECURITY.md`/`CONTRIBUTING.md` ([#27](https://github.com/mcp-tool-shop-org/forkctl/pull/27)).
+
+### Fixed
+- Included `verify` in `needs:` for `publish-npm` and `publish-release` jobs in `release.yml` so `needs.verify.outputs.*` resolves on tag pushes.
+
 ## [2.1.2] - 2026-12-06
 
 ### Fixed

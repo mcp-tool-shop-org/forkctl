@@ -92,10 +92,10 @@ For MCP, put it in the server config `env`, not in a separate dotfile — forkct
 **What it means.** GitHub returned 403/429 with a rate-limit header. Either primary rate limits (5000/hour for authenticated requests) or secondary limits (abuse protection).
 
 **What to check.**
-- `details.resetsAt` — when the window refreshes.
+- `details.retryAfterSeconds` gives the wait in seconds when GitHub supplies it.
 - Are you running `batch-sync` in a tight loop? It already paces itself, but if you're also running ad-hoc syncs on the side you can trip the secondary limit.
 
-**How to recover.** Wait until `resetsAt`. Re-run. If it's the *secondary* limit, wait longer — GitHub won't tell you exactly when. A minute usually works.
+**How to recover.** Follow the retry delay in the error hint before trying again.
 
 #### `GITHUB_CONFLICT`
 
@@ -182,12 +182,12 @@ forkctl propose-sync-pr myhandle/my-fork
 **How to recover.**
 
 ```bash
-forkctl propose-sync-pr myhandle/my-fork --branch forkctl/sync-from-upstream-retry
+forkctl propose-sync-pr myhandle/my-fork --sync-branch forkctl/sync-from-upstream-retry
 ```
 
 Or delete the stale branch first.
 
-### Make-forkctl
+### Make-forkable
 
 #### `MAKE_FORKABLE_BRANCH_EXISTS`
 
@@ -269,7 +269,7 @@ forkctl make-forkable owner/source-repo --mode pr --branch forkctl/adoption-fixe
 
 **What it means.** `.env*` files contain matches (key names or values referencing `from`) that forkctl won't rewrite silently. These live in diff-only mode.
 
-**How to recover.** Open `.forkctl/rename-plan.diff` and apply the `.env*` changes by hand — or accept them via an explicit `--apply-env` flag if you've reviewed the diff.
+**How to recover.** Review `.forkctl/rename-plan.diff` and the resulting `.env.example` file. Check the suggested key names manually.
 
 ### Generic
 
@@ -334,11 +334,11 @@ If the same PR keeps coming back conflicted, the fork has structural divergence 
 
 ### Rate-limited
 
-Symptoms: `GITHUB_RATE_LIMITED` with `details.resetsAt`.
+Look for `GITHUB_RATE_LIMITED` and the retry hint.
 
 Usually means `batch-sync` across many forks, or you're running forkctl alongside another GitHub-heavy tool on the same token.
 
-- Wait until `resetsAt`. Don't hammer the API to "check if it's back."
+- If available, wait for `details.retryAfterSeconds` before retrying.
 - For the secondary (abuse) limiter, the reset time isn't exposed. Wait 60 seconds.
 - Long-term: give forkctl its own token distinct from your dev tooling.
 
@@ -366,39 +366,30 @@ If bootstrap itself failed:
 forkctl keeps its operations DB and audit log in a single SQLite file:
 
 - **Default path.** OS user-state dir, resolved via [`env-paths`](https://www.npmjs.com/package/env-paths) with app name `forkctl`:
-  - Windows: `%LOCALAPPDATA%\forkctl\Data\forkable-state.db`
-  - macOS: `~/Library/Application Support/forkctl/forkable-state.db`
-  - Linux: `~/.local/share/forkctl/forkable-state.db`
+  - Windows: `%LOCALAPPDATA%\forkctl\Data\forkctl-state.db`
+  - macOS: `~/Library/Application Support/forkctl/forkctl-state.db`
+  - Linux: `~/.local/share/forkctl/forkctl-state.db`
 - **Override.** Set `FORKCTL_STATE_DIR` to any directory.
 
 You can open it with any SQLite client to inspect operations and audit rows. Secrets are redacted at write time, so it's safe to share snippets.
 
 ### The audit log
 
-Every tool call writes one row to the `audit` table in the state DB. Fastest way to eyeball recent activity:
+To inspect recent calls in the `audit_log` table, run the local CLI command.
 
 ```bash
-sqlite3 "$(forkctl doctor --state-path 2>/dev/null || echo ~/.local/share/forkctl/forkable-state.db)" \
-  "select ts, tool, ok, error_code from audit order by ts desc limit 20;"
+forkctl audit-log --limit 20 --json
 ```
-
-If you don't have `sqlite3` on the path, any SQLite GUI (DB Browser for SQLite, TablePlus, DataGrip) will work.
 
 ### How to reset
 
-If the state DB is wedged (corrupt schema, stuck operation you can't clear, an upgrade warning you can't get past), reset is safe — forkctl is designed to re-derive truth from GitHub:
-
-1. Back up the existing file if you want the audit history.
-2. Delete it.
-3. Re-run any tool — forkctl will recreate the DB on first touch.
+To try a clean state without losing operation IDs or audit history, set `FORKCTL_STATE_DIR` to a fresh directory for one command.
 
 ```bash
-# Linux example
-mv ~/.local/share/forkctl/forkable-state.db ~/forkable-state.db.bak
-forkctl assess octocat/hello-world   # will recreate
+FORKCTL_STATE_DIR="$(mktemp -d)" forkctl audit-log --json
 ```
 
-You will lose in-flight operation IDs. You will *not* lose anything that lives on GitHub.
+The new directory has its own empty database. Your next command uses the original directory again.
 
 ## When to open an issue
 

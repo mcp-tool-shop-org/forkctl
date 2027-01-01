@@ -11,13 +11,13 @@ forkctl has very few knobs by design. Everything that needs to vary per deployme
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
-| `GITHUB_TOKEN` | yes | — | Token for every API call. **Never logged.** Required scopes: `repo`, `workflow`, `read:org`. SSO-authorized for any restricted org. |
+| `GITHUB_TOKEN` | GitHub tools only | — | Token for every API call. **Never logged.** Required scopes: `repo`, `workflow`, `read:org`. SSO-authorized for any restricted org. |
 | `GITHUB_API_URL` | no | `https://api.github.com` | For GitHub Enterprise Server or `ghe.com`. Pass the full base URL. |
 | `FORKCTL_STATE_DIR` | no | OS user-state directory (via `env-paths`) | Where the SQLite operations and audit DB live. Override for tests or shared runners. |
 
 ## State directory
 
-A single SQLite database file (`forkable-state.db`) holds:
+A single SQLite database file (`forkctl-state.db`) holds:
 
 - The **operations** table — async create_fork / create_from_template / batch_sync state
 - The **audit_log** table — append-only record of every tool call
@@ -26,9 +26,9 @@ Default paths:
 
 | OS | Path |
 |---|---|
-| Linux | `~/.local/share/forkctl/forkable-state.db` |
-| macOS | `~/Library/Application Support/forkctl/forkable-state.db` |
-| Windows | `%LOCALAPPDATA%\forkctl\Data\forkable-state.db` |
+| Linux | `~/.local/share/forkctl/forkctl-state.db` |
+| macOS | `~/Library/Application Support/forkctl/forkctl-state.db` |
+| Windows | `%LOCALAPPDATA%\forkctl\Data\forkctl-state.db` |
 
 Override with `FORKCTL_STATE_DIR=/path/to/dir`.
 
@@ -98,8 +98,8 @@ Every CLI command supports `--json` to print the raw `ToolResult` discriminated 
 forkctl assess octocat/hello-world --json
 # → { "ok": true, "data": { "score": 87, "blockers": [...], ... } }
 
-forkctl create-fork bad/ref --json
-# → { "ok": false, "error": { "code": "BAD_REPO_REF", "message": "...", "hint": "..." } }
+forkctl create-fork invalid --json
+# → { "ok": false, "error": { "code": "INVALID_INPUT", "message": "...", "hint": "..." } }
 ```
 
 The CLI exits non-zero on `ok: false`. The MCP server maps `ok: false` to `{ isError: true, content: [...] }` per the MCP spec.

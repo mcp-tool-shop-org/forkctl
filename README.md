@@ -20,7 +20,7 @@
 
 ## What's new in v1.1.0
 
-Layer 7 — **AST-aware polyglot rename**. `forkctl rename plan` emits a reviewable diff across identity files, code symbols (26 languages via ast-grep), and non-code textual surfaces. `forkctl rename apply` snapshots the tree, runs all passes, regenerates lockfiles, and leaves an asset-regeneration manifest for anything binary. `forkctl rename rollback` restores the latest snapshot. No `sed` chains. Word-boundary correct. Casing-aware.
+Layer 7 — **AST-aware polyglot rename**. `forkctl rename plan` emits a reviewable diff across identity files, code symbols (26 languages via ast-grep), and non-code textual surfaces. `forkctl rename apply` snapshots the tree, runs the reviewed passes, optionally regenerates lockfiles, and leaves an asset-regeneration manifest for anything binary. `forkctl rename rollback` restores the latest snapshot. No `sed` chains. Word-boundary correct. Casing-aware.
 
 ## What forkctl does
 
@@ -64,11 +64,11 @@ Add to your MCP client config:
 npx @mcptoolshop/forkctl assess owner/repo
 npx @mcptoolshop/forkctl choose-path owner/repo --goal contribute_upstream
 npx @mcptoolshop/forkctl create-fork owner/repo --destination-org my-org
-npx @mcptoolshop/forkctl sync my-fork
+npx @mcptoolshop/forkctl sync myhandle/my-fork
 npx @mcptoolshop/forkctl fleet-health
 ```
 
-All commands accept `--json` for machine-readable output.
+Tool commands accept `--json` for machine-readable output. MCP startup, `audit-log`, `receipt`, `emit-handoff` and the three `rename` commands work without a GitHub token. GitHub API calls require `GITHUB_TOKEN`.
 
 <!-- FORKABLE_COUNTS_START -->
 ## The twenty-two tools

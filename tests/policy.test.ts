@@ -18,7 +18,6 @@ function fakeOctokit(repo: FakeRepo, org?: FakeOrg | { error: unknown }): Octoki
   return {
     rest: {
       repos: { get: async () => ({ data: repo }) },
-      // @ts-expect-error partial mock
       orgs: {
         get: async () => {
           if (!org) throw new Error("orgs.get called unexpectedly");

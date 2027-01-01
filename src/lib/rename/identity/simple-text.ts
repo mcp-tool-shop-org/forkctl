@@ -221,7 +221,7 @@ export const readmeMdEditor: IdentityEditor = {
   kind: "README.md",
   async run(ctx) {
     // README.md + translated variants (README.ja.md, etc.)
-    const files = await findByGlob(ctx.repoRoot, (rel) => /(^|\/)(README|readme)(\.[a-zA-Z\-]+)?\.(md|mdx)$/.test(rel));
+    const files = await findByGlob(ctx.repoRoot, (rel) => /(^|\/)(README|readme)(\.[a-zA-Z-]+)?\.(md|mdx)$/.test(rel));
     return processTextFiles(ctx, files, "README.md");
   },
 };

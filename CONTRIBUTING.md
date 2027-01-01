@@ -14,11 +14,13 @@ Thank you for contributing to `@mcptoolshop/forkctl`!
 
    ```bash
    npm run typecheck
+   npm run typecheck:tests
+   npm run lint
    npm test
    npm run build
    ```
 
-   Or run the combined verification gate:
+   For the package verification steps alone, run the combined command below. CI also runs the test type check and lint commands above.
 
    ```bash
    npm run verify

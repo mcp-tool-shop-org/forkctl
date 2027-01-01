@@ -1,6 +1,5 @@
 import { parseRepoRef } from "../lib/github.js";
-import { resolveForkPolicy } from "../lib/policy.js";
-import { fetchSnapshot } from "../lib/snapshot.js";
+import { resolveForkSource } from "../lib/policy.js";
 import { safe } from "../lib/result.js";
 import { ChoosePathInputSchema, type ChoosePathInput } from "../schemas/assess.js";
 import type { PathChoice, Goal } from "../schemas/common.js";
@@ -31,16 +30,13 @@ export const choosePathTool: ToolDescriptor<ChoosePathInput, ChoosePathOutput> =
   description:
     "Recommend the right duplication path (fork | template | import | clone_detached) for a given source repo and adoption goal. Considers fork policy and template availability.",
   inputSchema: ChoosePathInputSchema,
-  // Pure read: GitHub GET calls only (fetchSnapshot + resolveForkPolicy). No
+  // Pure read: GitHub GET calls only (repository and optional org policy). No
   // writes, no subprocess. Reaches the GitHub API, so the world is open.
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) =>
     safe(async () => {
       const { owner, repo } = parseRepoRef(input.repo);
-      const [snap, verdict] = await Promise.all([
-        fetchSnapshot(ctx.octokit, owner, repo),
-        resolveForkPolicy(ctx.octokit, owner, repo),
-      ]);
+      const { isTemplate, verdict } = await resolveForkSource(ctx.octokit, owner, repo);
 
       const reasoning: string[] = [];
       const alternatives: { path: PathChoice; reason: string }[] = [];
@@ -56,7 +52,7 @@ export const choosePathTool: ToolDescriptor<ChoosePathInput, ChoosePathOutput> =
           });
           break;
         case "ship_derivative":
-          if (snap.isTemplate) {
+          if (isTemplate) {
             recommended = "template";
             reasoning.push("Source is a template repo; template generates a clean, history-free starter.");
           } else {
@@ -69,7 +65,7 @@ export const choosePathTool: ToolDescriptor<ChoosePathInput, ChoosePathOutput> =
           }
           break;
         case "internal_seed":
-          if (snap.isTemplate) {
+          if (isTemplate) {
             recommended = "template";
             reasoning.push("Template generates a clean copy — best when many internal teams will derive from the same seed.");
           } else {
@@ -78,7 +74,7 @@ export const choosePathTool: ToolDescriptor<ChoosePathInput, ChoosePathOutput> =
           }
           break;
         case "client_copy":
-          if (snap.isTemplate) {
+          if (isTemplate) {
             recommended = "template";
             reasoning.push("Per-client copy: template avoids leaking commits between clients.");
           } else {
@@ -94,7 +90,7 @@ export const choosePathTool: ToolDescriptor<ChoosePathInput, ChoosePathOutput> =
 
       // Override: fork blocked but template is an option
       if (recommended === "fork" && verdict.allowed === "no") {
-        if (snap.isTemplate) {
+        if (isTemplate) {
           alternatives.unshift({
             path: "fork",
             reason: `Original recommendation. Blocked: ${verdict.reason}`,

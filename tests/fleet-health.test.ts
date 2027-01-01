@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fleetHealthTool } from "../src/tools/fleet-health.js";
 import { fleetFakeOctokit } from "./_helpers/fleet-octokit.js";
 import { openState } from "../src/lib/state.js";
@@ -10,6 +10,32 @@ function ctx(octokit: ReturnType<typeof fleetFakeOctokit>) {
 }
 
 describe("forkctl_fleet_health", () => {
+  it("bounds concurrent reads, preserves tied order and isolates individual errors", async () => {
+    const forks = Array.from({ length: 9 }, (_, i) => "me/repo" + i);
+    const oct = fleetFakeOctokit({
+      myRepos: forks.map(full_name => ({ full_name, fork: false, default_branch: "main" })),
+    });
+    const original = oct.rest.repos.get;
+    let active = 0;
+    let peak = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const get = vi.spyOn(oct.rest.repos, "get").mockImplementation(async params => {
+      active++;
+      peak = Math.max(peak, active);
+      if (params?.repo === "repo0") await gate;
+      try { return await original(params); }
+      finally { active--; }
+    });
+    const task = fleetHealthTool.handler({ forks: [...forks, "me/missing", "me/skipped"], limit: 10 }, ctx(oct));
+    release();
+    const result = await task;
+    expect(peak).toBe(4);
+    expect(get).toHaveBeenCalledTimes(10);
+    expect(result).toMatchObject({ ok: true, data: { scanned: 10, errors: 1 } });
+    if (result.ok) expect(result.data.forks.map(row => row.fullName)).toEqual([...forks, "me/missing"]);
+  });
+
   it("computes status per fork and sorts diverged + behind to the top", async () => {
     const oct = fleetFakeOctokit({
       myRepos: [

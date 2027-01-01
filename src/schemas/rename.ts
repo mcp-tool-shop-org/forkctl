@@ -39,38 +39,33 @@ export type RenameLayer = z.infer<typeof RenameLayerSchema>;
 export const StringsModeSchema = z.enum(["off", "safe", "review", "all"]);
 export type StringsMode = z.infer<typeof StringsModeSchema>;
 
-export const RenamePlanInputSchema = z.object({
-  path: z.string().min(1),
-  from: NameSchema,
-  to: NameSchema,
+export const RenamePlanInputSchema = z.strictObject({
+  path: z.string().min(1).describe("Local repository root, absolute or relative."),
+  from: NameSchema.describe("Current canonical project name."),
+  to: NameSchema.describe("New canonical project name."),
   layers: z
     .array(RenameLayerSchema)
     .optional()
-    .default(["identity", "symbols", "textual", "post"]),
-  exclude: z.array(z.string()).optional().default([]),
-  lockfileStrategy: z.enum(["regenerate", "skip"]).optional().default("skip"),
-  historyRewrite: z.boolean().optional().default(false),
-  deepTs: z.boolean().optional(),
-  lspTier: z.boolean().optional().default(false),
-  preserveComments: z.boolean().optional().default(false),
-  preserveHistory: z.boolean().optional().default(true),
-  /**
-   * Product-brand rename mode (design/brand-mode.md). When true, per-category
-   * counts are emitted in the plan output, enabling veto-by-category via
-   * `--categories`. Default `false` — conservative behavior unchanged.
-   */
-  brand: z.boolean().optional().default(false),
+    .default(["identity", "symbols", "textual", "post"]).describe("Rename passes to include. TypeScript detection is controlled separately."),
+  exclude: z.array(z.string()).optional().default([]).describe("Additional repository-relative glob patterns to skip."),
+  lockfileStrategy: z.enum(["regenerate", "skip"]).optional().default("skip").describe("Choose whether to plan lockfile regeneration."),
+  historyRewrite: z.boolean().optional().default(false).describe("Reserved for future Git history rewriting. Leave false."),
+  deepTs: z.boolean().optional().describe("Enable or disable TypeScript symbol resolution. Omit to auto-detect."),
+  lspTier: z.boolean().optional().default(false).describe("Reserved for future language server support. Leave false."),
+  preserveComments: z.boolean().optional().default(false).describe("Skip comment edits in the symbol pass."),
+  preserveHistory: z.boolean().optional().default(true).describe("Preserve earlier changelog entries."),
+  brand: z.boolean().optional().default(false).describe("Include a breakdown of brand references by category."),
   /**
    * String-literal rewrite gate. Default is `all` (v1.1.0 behavior). When
    * `brand` is true and `stringsMode` is not explicitly set, the plan builder
    * defaults to `review` so users opt into aggressive string rewrites.
    */
-  stringsMode: StringsModeSchema.optional(),
+  stringsMode: StringsModeSchema.optional().describe("Control string edits. Off skips edits, safe and review flag each edit for review."),
 });
 export type RenamePlanInput = z.infer<typeof RenamePlanInputSchema>;
 
-export const RenameApplyInputSchema = z.object({
-  path: z.string().min(1),
+export const RenameApplyInputSchema = z.strictObject({
+  path: z.string().min(1).describe("Local repository root, absolute or relative."),
   plan: z.string().min(1).describe("Path to a rename-plan.json file produced by `plan`."),
   verify: z.boolean().optional().default(false).describe("Run the repository verification hook only if you trust this checkout."),
   regenerateLockfiles: z.boolean().optional().describe("Allow package managers for a trusted plan that requests regeneration."),
@@ -82,9 +77,9 @@ export const SnapshotIdSchema = z.string().regex(/^rename-[0-9]{10}-[a-z0-9]{6}$
   message: "Expected a rename snapshot ID from the apply receipt.",
 });
 
-export const RenameRollbackInputSchema = z.object({
-  path: z.string().min(1),
-  snapshotId: SnapshotIdSchema.optional(),
+export const RenameRollbackInputSchema = z.strictObject({
+  path: z.string().min(1).describe("Local repository root, absolute or relative."),
+  snapshotId: SnapshotIdSchema.optional().describe("Snapshot ID from a rename receipt. Omit to select the latest snapshot."),
 });
 export type RenameRollbackInput = z.infer<typeof RenameRollbackInputSchema>;
 

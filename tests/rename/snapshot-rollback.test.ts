@@ -58,6 +58,20 @@ describe("snapshot — git repo", () => {
     expect(existsSync(fx.resolve(".forkctl/snapshots", snap.id, "stash-ref.txt"))).toBe(true);
   });
 
+  it("recovers tracked edits while leaving generated plan files in place", async () => {
+    if (!hasGit()) return;
+    fx = newFixture();
+    fx.write("a.txt", "base\n");
+    await initGitRepo(fx);
+    fx.write("a.txt", "local edits\n");
+    fx.write(".forkctl/rename-plan.json", "{}\n");
+    const snap = await takeSnapshot(fx.root);
+    fx.write("a.txt", "renamed\n");
+    await rollbackSnapshot({ repoRoot: fx.root, snapshotId: snap.id });
+    expect(readFileSync(fx.resolve("a.txt"), "utf8")).toBe("local edits\n");
+    expect(fx.exists(".forkctl/rename-plan.json")).toBe(true);
+  });
+
   it("rollback restores HEAD after a post-snapshot mutation", async () => {
     if (!hasGit()) return;
     fx = newFixture();
@@ -118,6 +132,15 @@ describe("snapshot — non-git repo (§5)", () => {
     await expect(rollbackSnapshot({ repoRoot: fx.root })).rejects.toMatchObject({
       code: "RENAME_ROLLBACK_NOT_FOUND",
     });
+  });
+
+  it("selects only generated snapshots and ignores unrelated folders", async () => {
+    fx = newFixture();
+    fx.write("notes.txt", "reviewed");
+    const snap = await takeSnapshot(fx.root);
+    fx.write(".forkctl/snapshots/rename-notes/readme.txt", "unrelated");
+    const result = await rollbackSnapshot({ repoRoot: fx.root });
+    expect(result.restoredFrom).toBe(snap.id);
   });
 
   it("with a non-existent snapshotId → throws RENAME_ROLLBACK_NOT_FOUND", async () => {

@@ -26,6 +26,7 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { RenameChange, RenameWarning } from "../../schemas/rename.js";
+import { walkRepo, type WalkedFile } from "./walk.js";
 import type { Logger } from "../logger.js";
 import type { VariantSet } from "./variants.js";
 import { rewriteIdentifierVariants } from "./variants.js";
@@ -50,6 +51,8 @@ export interface DeepTsPassOptions {
   repoRoot: string;
   variants: VariantSet;
   apply: boolean;
+  /** Share plan/apply exclusions even when tsconfig includes additional files. */
+  files?: readonly WalkedFile[];
   /**
    * If explicitly `false`, the pass is skipped regardless of tsconfig presence
    * (user opt-out via `--no-deep-ts`). If `true` or `undefined`, auto-detect.
@@ -104,10 +107,8 @@ async function tsconfigExists(repoRoot: string): Promise<string | undefined> {
 /**
  * Run the TypeScript deep pass. Returns all changes observed.
  *
- * Dry-run strategy: ts-morph mutates source files in memory. For dry-run we
- * rename, capture each file's before/after text by comparing project source
- * files to their on-disk originals, and never call `project.save()`. For
- * apply, we rename then `project.save()` which writes every changed file.
+ * Let ts-morph resolve the complete symbol graph in memory, but limit
+ * declaration selection, reported changes and saves to walked files.
  */
 export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPassResult> {
   const result: DeepTsPassResult = {
@@ -155,10 +156,20 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
       skipLoadingLibFiles: true,
     });
 
-    // Capture originals keyed by absolute path (ts-morph normalizes paths).
+    const root = await fs.realpath(opts.repoRoot);
+    const walked = opts.files ?? await walkRepo(opts.repoRoot);
+    const allowed = new Set(walked.map(f => path.resolve(f.abs)));
+    const inScope = async (file: string): Promise<boolean> => {
+      if (!allowed.has(path.resolve(file))) return false;
+      const rel = path.relative(root, await fs.realpath(file));
+      if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return false;
+      const stat = await fs.lstat(file);
+      return stat.isFile() && stat.nlink === 1;
+    };
+
     const originals = new Map<string, string>();
     for (const sf of project.getSourceFiles()) {
-      originals.set(sf.getFilePath(), sf.getFullText());
+      if (await inScope(sf.getFilePath())) originals.set(sf.getFilePath(), sf.getFullText());
     }
 
     if (originals.size === 0) {
@@ -183,6 +194,7 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
       let renamedThisPass = 0;
 
       for (const sf of project.getSourceFiles()) {
+        if (!originals.has(sf.getFilePath())) continue;
         // Collect candidate declarations with matching names.
         // We use getDescendants() + a type-guard filter keyed on node kinds
         // that ts-morph's rename() supports.
@@ -285,6 +297,18 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
       const after = sf.getFullText();
       if (before === after) continue;
       const rel = path.relative(opts.repoRoot, absPath).split(path.sep).join("/");
+      if (opts.apply) {
+        try {
+          if (!(await inScope(absPath))) throw new Error("file left the rename scope");
+          await sf.save();
+        } catch (err) {
+          result.warnings.push({
+            code: "RENAME_DEEP_TS_FAILED", file: rel,
+            message: `Could not save TypeScript changes: ${(err as Error).message}`,
+          });
+          continue;
+        }
+      }
       result.filesChanged.add(rel);
       result.changes.push({
         file: rel,
@@ -299,15 +323,7 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
     }
 
     if (opts.apply && result.filesChanged.size > 0) {
-      try {
-        await project.save();
-        opts.logger?.info("deep-ts-saved", { files: result.filesChanged.size });
-      } catch (err) {
-        result.warnings.push({
-          code: "RENAME_DEEP_TS_FAILED",
-          message: `ts-morph project.save() failed: ${(err as Error).message}`,
-        });
-      }
+      opts.logger?.info("deep-ts-saved", { files: result.filesChanged.size });
     } else if (!opts.apply) {
       opts.logger?.info("deep-ts-dryrun", { files: result.filesChanged.size });
     }

@@ -12,6 +12,9 @@ export interface IdentityEditorContext {
   to: string;
   variants: VariantSet;
   apply: boolean;
+  /** Walked files after applying user and built-in exclusions. */
+  allowed?: ReadonlySet<string>;
+  protectCode?: boolean;
 }
 
 export interface IdentityEditorResult {

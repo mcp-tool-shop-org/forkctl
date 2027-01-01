@@ -20,6 +20,7 @@ import { runIdentityPass } from "./identity/index.js";
 import { runSymbolsPass } from "./symbols.js";
 import { runDeepTsPass } from "./deep-ts.js";
 import { runTextualPass } from "./textual.js";
+import { ALWAYS_EXCLUDED_DIRS } from "./exclusions.js";
 import { runPostPass } from "./post.js";
 import { buildVariantSet, type VariantSet } from "./variants.js";
 import { buildLanguageManifest, walkRepo } from "./walk.js";
@@ -53,7 +54,7 @@ function variantsToSchemaRecord(v: VariantSet): Record<VariantKey, VariantEntry>
   };
 }
 
-function hashPlanInput(opts: BuildPlanOptions): string {
+export function hashPlanInput(opts: BuildPlanOptions): string {
   const h = createHash("sha256");
   h.update(JSON.stringify({
     from: opts.from,
@@ -66,7 +67,7 @@ function hashPlanInput(opts: BuildPlanOptions): string {
     preserveComments: opts.preserveComments,
     preserveHistory: opts.preserveHistory ?? true,
     brand: opts.brand ?? false,
-    stringsMode: opts.stringsMode ?? null,
+    stringsMode: opts.stringsMode ?? (opts.brand ? "review" : "all"),
   }));
   return h.digest("hex").slice(0, 16);
 }
@@ -78,18 +79,23 @@ export async function buildRenamePlan(opts: BuildPlanOptions): Promise<{ plan: R
   const walked = await walkRepo(opts.repoRoot, { exclude: opts.exclude });
   const langMan = buildLanguageManifest(walked);
 
+  const effectiveStringsMode = opts.stringsMode ?? (opts.brand ? "review" : "all");
   const plan: RenamePlan = {
+    options: {
+      exclude: opts.exclude,
+      preserveComments: opts.preserveComments,
+      preserveHistory: opts.preserveHistory ?? true,
+      deepTs: opts.deepTs,
+      brand: opts.brand ?? false,
+      stringsMode: effectiveStringsMode,
+    },
     from: opts.from,
     to: opts.to,
     path: path.resolve(opts.repoRoot),
     createdAt: new Date().toISOString(),
     variants: variantsToSchemaRecord(variants),
     layers: {},
-    excluded: [
-      ".git", "node_modules", "bower_components", "dist", "build", "out",
-      ".next", ".nuxt", ".astro", "target", "__pycache__", ".venv", "venv", "coverage",
-      ...opts.exclude,
-    ],
+    excluded: [...ALWAYS_EXCLUDED_DIRS, ...opts.exclude],
     warnings,
     totalFiles: 0,
     selectedLayers: opts.layers,
@@ -97,15 +103,12 @@ export async function buildRenamePlan(opts: BuildPlanOptions): Promise<{ plan: R
     fingerprint: hashPlanInput(opts),
   };
 
-  // Default stringsMode: `review` if brand=true (aggressive but audited),
-  // `all` otherwise (v1.1.0 behavior). Explicit input wins.
-  const effectiveStringsMode: StringsMode =
-    opts.stringsMode ?? (opts.brand ? "review" : "all");
-
   const identityFiles = new Set<string>();
 
   if (opts.layers.includes("identity")) {
     const r = await runIdentityPass({
+      allowed: new Set(walked.map(file => file.rel)),
+      protectCode: opts.preserveComments || effectiveStringsMode !== "all",
       repoRoot: opts.repoRoot,
       from: opts.from,
       to: opts.to,
@@ -153,6 +156,7 @@ export async function buildRenamePlan(opts: BuildPlanOptions): Promise<{ plan: R
     opts.layers.includes("deep-ts") || opts.deepTs !== false;
   if (deepTsRequested) {
     const r = await runDeepTsPass({
+      files: walked,
       repoRoot: opts.repoRoot,
       variants,
       apply: false,
@@ -195,6 +199,7 @@ export async function buildRenamePlan(opts: BuildPlanOptions): Promise<{ plan: R
       apply: false,
       lockfileStrategy: opts.lockfileStrategy,
       runVerify: false,
+      exclude: opts.exclude,
       files: walked,
     });
     plan.layers.post = {

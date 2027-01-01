@@ -305,9 +305,9 @@ renameCmd
   .requiredOption("--to <name>", "target canonical name (e.g. splitshift)")
   .option("--layers <list>", "comma-separated subset of identity,symbols,deep-ts,textual,post")
   .option("--exclude <globs...>", "additional glob patterns to skip")
-  .option("--lockfile-strategy <strategy>", "regenerate | skip", "regenerate")
+  .option("--lockfile-strategy <strategy>", "regenerate | skip", "skip")
   .option("--preserve-comments", "skip comment rewrites in source code", false)
-  .option("--deep-ts", "force-enable ts-morph deep TS pass", false)
+  .option("--deep-ts", "enable ts-morph deep TS pass (default: auto)")
   .option("--no-deep-ts", "force-disable ts-morph deep TS pass")
   .option("--brand", "product-brand mode — emit per-category hit counts in the plan", false)
   .option(
@@ -335,13 +335,16 @@ renameCmd
   .command("apply <path>")
   .description("Apply a rename plan (snapshot → identity → symbols → textual → post)")
   .requiredOption("--plan <plan>", "path to rename-plan.json produced by `plan`")
+  .option("--regenerate-lockfiles", "allow planned package manager commands in a trusted checkout")
+  .option("--verify", "run repository verification in a trusted checkout")
   .option("--no-verify", "skip the post-rename verify hook")
   .option("--json", "raw JSON output")
   .action(async (repoPath, opts) => {
     const input: Record<string, unknown> = {
       path: repoPath,
       plan: opts.plan,
-      verify: opts.verify !== false,
+      verify: opts.verify === true,
+      regenerateLockfiles: opts.regenerateLockfiles === true,
     };
     await run("forkctl_rename_apply", input, opts);
   });

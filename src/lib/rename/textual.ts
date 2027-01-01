@@ -19,7 +19,7 @@ import type { RenameChange, RenameWarning } from "../../schemas/rename.js";
 import type { VariantSet } from "./variants.js";
 import { buildWordBoundaryRegex, lookupReplacement, rewriteTextual } from "./variants.js";
 import type { WalkedFile } from "./walk.js";
-import { isAssetNeedingRegen, isBinaryByExtension, looksBinary } from "./exclusions.js";
+import { isLockfile, isAssetNeedingRegen, isBinaryByExtension, looksBinary } from "./exclusions.js";
 
 export interface TextualPassOptions {
   repoRoot: string;
@@ -42,6 +42,7 @@ export interface TextualPassResult {
 function classify(
   rel: string,
 ): "markdown" | "yaml" | "toml" | "text" | "env-example" | "html" | "astro" | "changelog" | null {
+  if (isLockfile(rel)) return null;
   const lower = rel.toLowerCase();
   const base = path.basename(lower);
   // CHANGELOG takes priority over .md so we can apply preserve-history rules.
@@ -378,4 +379,3 @@ export async function runTextualPass(opts: TextualPassOptions): Promise<TextualP
 
   return { changes, filesChanged, hotspots, warnings };
 }
-

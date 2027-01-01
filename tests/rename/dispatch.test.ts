@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { newFixture, seedHardCaseRepo, type FixtureRepo } from "../_helpers/rename-fixtures.js";
 import { dispatch } from "../../src/dispatch.js";
@@ -128,6 +129,81 @@ describe("dispatch — rename-apply", () => {
     const entries = log.query({ tool: "forkctl_rename_apply", limit: 5 });
     expect(entries).toHaveLength(1);
     expect(entries[0]!.ok).toBe(false);
+  });
+
+  it("carries reviewed settings through all layers and skips package commands by default", async () => {
+    fx = newFixture();
+    fx.write("package.json", JSON.stringify({ name: "forkable" }));
+    fx.write("package-lock.json", '{"name":"forkable"}');
+    fx.write("pnpm-lock.yaml", "name: forkable\n");
+    fx.write("tsconfig.json", JSON.stringify({ include: ["**/*.ts"] }));
+    fx.write("forkable/ignored.ts", "export class Forkable {}\n");
+    fx.write("ignored/package.json", '{"name":"forkable"}');
+    fx.write("ignored/forkable.md", "forkable\n");
+    fx.write("notes.md", "forkable\n");
+    fx.write("main.ts", '// forkable\nexport const forkable = "forkable";\n');
+    const ctx = makeCtx();
+    const result = await dispatch(renamePlanTool, {
+      path: fx.root, from: "forkable", to: "splitshift",
+      exclude: ["ignored", "**/ignored.ts"], preserveComments: true,
+      stringsMode: "off", brand: true, preserveHistory: false,
+    }, ctx);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.plan.options).toMatchObject({
+      preserveComments: true, stringsMode: "off", brand: true, preserveHistory: false,
+    });
+    const applied = await dispatch(renameApplyTool, { path: fx.root, plan: result.data.planPath }, ctx);
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+    expect(applied.data.receipt.layersApplied).toEqual(["identity", "symbols", "deep-ts", "textual", "post"]);
+    expect(applied.data.receipt.warnings.map(w => w.code)).not.toContain("RENAME_PLAN_STALE");
+    expect(applied.data.receipt.perLayer.post?.lockfilesRegenerated).toEqual([]);
+    const read = (name: string) => readFileSync(fx.resolve(name), "utf8");
+    expect(read("main.ts")).toBe('// forkable\nexport const splitshift = "forkable";\n');
+    expect(read("forkable/ignored.ts")).toContain("class Forkable");
+    expect(read("ignored/package.json")).toContain("forkable");
+    expect(read("ignored/forkable.md")).toBe("forkable\n");
+    expect(read("notes.md")).toBe("splitshift\n");
+    expect(read("package.json")).toContain("splitshift");
+    expect(read("package-lock.json")).toContain("forkable");
+    expect(read("pnpm-lock.yaml")).toBe("name: forkable\n");
+  });
+
+  it("rejects changed or incomplete settings before snapshot or writes", async () => {
+    fx = newFixture();
+    fx.write("notes.md", "forkable\n");
+    const ctx = makeCtx();
+    const result = await dispatch(renamePlanTool, {
+      path: fx.root, from: "forkable", to: "splitshift", layers: ["textual"], exclude: ["notes.md"],
+    }, ctx);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { plan, planPath } = result.data;
+    for (const options of [undefined, { ...plan.options, exclude: [] }]) {
+      fx.write(".forkctl/rename-plan.json", JSON.stringify({ ...plan, options }));
+      const r = await dispatch(renameApplyTool, { path: fx.root, plan: planPath }, ctx);
+      expect(r).toMatchObject({ ok: false, error: { code: "RENAME_PLAN_STALE" } });
+    }
+    expect(fx.exists(".forkctl/snapshots")).toBe(false);
+    expect(readFileSync(fx.resolve("notes.md"), "utf8")).toBe("forkable\n");
+  });
+
+  it("requires explicit apply consent even if the plan requests regeneration", async () => {
+    fx = newFixture();
+    fx.write("yarn.lock", "original\n");
+    const ctx = makeCtx();
+    const result = await dispatch(renamePlanTool, {
+      path: fx.root, from: "forkable", to: "splitshift", layers: ["post"], lockfileStrategy: "regenerate",
+    }, ctx);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const applied = await dispatch(renameApplyTool, { path: fx.root, plan: result.data.planPath }, ctx);
+    expect(applied).toMatchObject({ ok: true, data: { receipt: {
+      warnings: [{ code: "RENAME_LOCKFILE_SKIPPED" }],
+      perLayer: { post: { lockfilesRegenerated: [] } },
+    } } });
+    expect(readFileSync(fx.resolve("yarn.lock"), "utf8")).toBe("original\n");
   });
 
   it("records a success audit entry when apply completes", async () => {

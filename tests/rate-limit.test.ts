@@ -60,8 +60,8 @@ describe("rate limit surfaces as GITHUB_RATE_LIMITED (H2)", () => {
         async () => [],
         {
           iterator: () => ({
-            async *[Symbol.asyncIterator]() {
-              throw rateLimitedError();
+            [Symbol.asyncIterator]() {
+              return { next: async () => { throw rateLimitedError(); } };
             },
           }),
         },

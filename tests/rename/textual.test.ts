@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { newFixture, seedHardCaseRepo, type FixtureRepo } from "../_helpers/rename-fixtures.js";
+import { newFixture, type FixtureRepo } from "../_helpers/rename-fixtures.js";
 import { buildVariantSet } from "../../src/lib/rename/variants.js";
 import { runTextualPass } from "../../src/lib/rename/textual.js";
 import { walkRepo } from "../../src/lib/rename/walk.js";

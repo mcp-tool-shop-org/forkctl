@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { newFixture, seedHardCaseRepo, initGitRepo, type FixtureRepo } from "../_helpers/rename-fixtures.js";
+import { newFixture, seedHardCaseRepo, type FixtureRepo } from "../_helpers/rename-fixtures.js";
 import { renamePlanTool } from "../../src/tools/rename-plan.js";
 import { renameApplyTool } from "../../src/tools/rename-apply.js";
 import { renameRollbackTool } from "../../src/tools/rename-rollback.js";
@@ -46,6 +46,7 @@ describe("rename-plan tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -68,6 +69,7 @@ describe("rename-plan tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -92,6 +94,7 @@ describe("rename-plan tool (F7)", () => {
       lspTier: false,
       preserveComments: false,
       preserveHistory: true,
+      brand: false,
     };
     const r1 = await renamePlanTool.handler({ ...input, layers: [...input.layers] }, makeCtx());
     const r2 = await renamePlanTool.handler({ ...input, layers: [...input.layers] }, makeCtx());
@@ -118,6 +121,7 @@ describe("rename-plan tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -140,6 +144,7 @@ describe("rename-plan tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -167,6 +172,7 @@ describe("rename-plan tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -187,6 +193,7 @@ describe("rename-plan tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -239,6 +246,7 @@ describe("rename-apply tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -269,6 +277,7 @@ describe("rename-apply tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -302,6 +311,7 @@ describe("rename-apply tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -329,6 +339,7 @@ describe("rename-apply tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -367,6 +378,7 @@ describe("rename-apply tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -404,6 +416,7 @@ describe("rename-rollback tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );
@@ -454,6 +467,7 @@ describe("rename-rollback tool (F7)", () => {
         lspTier: false,
         preserveComments: false,
         preserveHistory: true,
+        brand: false,
       },
       makeCtx(),
     );

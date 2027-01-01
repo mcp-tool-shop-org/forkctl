@@ -94,11 +94,11 @@ const REDACTION_PATTERNS: { pattern: RegExp; replacement: string }[] = [
   // Bearer/authorization headers that may have been echoed back in error text
   { pattern: /\b[Bb]earer\s+[A-Za-z0-9._\-+/=]+/g, replacement: "Bearer [redacted-token]" },
   // OpenAI keys
-  { pattern: /\bsk-(proj-)?[A-Za-z0-9_\-]{20,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\bsk-(proj-)?[A-Za-z0-9_-]{20,}\b/g, replacement: "[redacted-key]" },
   // AWS access keys
   { pattern: /\bAKIA[0-9A-Z]{16}\b/g, replacement: "[redacted-key]" },
   // Google API keys
-  { pattern: /\bAIza[0-9A-Za-z_\-]{35}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, replacement: "[redacted-key]" },
 ];
 
 /**

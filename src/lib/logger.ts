@@ -104,7 +104,7 @@ class StderrLogger implements Logger {
       ts: new Date().toISOString(),
       level: lvl,
       msg: redact(msg),
-      ...redactDeep({ ...this.baseFields, ...(fields ?? {}) }) as Record<string, unknown>,
+      ...redactDeep({ ...this.baseFields, ...fields }) as Record<string, unknown>,
     };
     try {
       process.stderr.write(JSON.stringify(merged) + "\n");

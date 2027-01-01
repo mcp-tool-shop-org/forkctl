@@ -6,7 +6,8 @@ import { optimize } from 'svgo';
 
 // Exercise selector matching through the actual SVG optimizer.
 const svg = optimize('<svg xmlns="http://www.w3.org/2000/svg"><style>.test { fill: red }</style><path class="test" d="M0 0h4v4z"/></svg>');
-assert.match(svg.data, /fill="(?:red|#f00)"/);
+assert.match(svg.data, /<path [^>]*(?:style="fill:|fill=")(?:red|#f00)"/);
+assert.doesNotMatch(svg.data, /<style/);
 
 const server = await preview({ server: { host: '127.0.0.1', port: 4321 } });
 let browser;

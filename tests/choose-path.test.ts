@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { choosePathTool } from "../src/tools/choose-path.js";
 import { fakeOctokit } from "./_helpers/octokit.js";
 import { openState } from "../src/lib/state.js";
@@ -10,6 +10,22 @@ function ctx(octokit: ReturnType<typeof fakeOctokit>) {
 }
 
 describe("forkctl_choose_path", () => {
+  it.each([false, true])("reuses policy metadata without a readiness scan (private=%s)", async privateRepo => {
+    const oct = fakeOctokit({ private: privateRepo, is_template: true, owner: { type: "Organization", login: "team" } });
+    const repo = vi.spyOn(oct.rest.repos, "get");
+    const org = vi.spyOn(oct.rest.orgs, "get");
+    const readme = vi.spyOn(oct.rest.repos, "getReadme");
+    const content = vi.spyOn(oct.rest.repos, "getContent");
+    const tree = vi.spyOn(oct.rest.git, "getTree");
+    const result = await choosePathTool.handler({ repo: "team/repo", goal: "client_copy" }, ctx(oct));
+    expect(result).toMatchObject({ ok: true, data: { recommendedPath: "template" } });
+    expect(repo).toHaveBeenCalledTimes(1);
+    expect(org).toHaveBeenCalledTimes(privateRepo ? 1 : 0);
+    expect(readme).not.toHaveBeenCalled();
+    expect(content).not.toHaveBeenCalled();
+    expect(tree).not.toHaveBeenCalled();
+  });
+
   it("contribute_upstream → fork", async () => {
     const oct = fakeOctokit({});
     const result = await choosePathTool.handler(

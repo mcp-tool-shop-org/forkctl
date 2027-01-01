@@ -1,3 +1,4 @@
+import { fakeTree } from "./octokit.js";
 import type { Octokit } from "@octokit/rest";
 import { RequestError } from "@octokit/request-error";
 
@@ -5,7 +6,7 @@ import { RequestError } from "@octokit/request-error";
  * Octokit fake for the make-forkable PR-mode flow.
  *
  * Covers the full call chain used by `makeForkableTool` in mode=`pr`:
- *   1. fetchSnapshot — repos.get, repos.getReadme, repos.getContent (multi),
+ *   1. fetchSnapshot — repos.get, repos.getReadme, git.getTree,
  *      repos.listBranches, actions.listRepoWorkflows
  *   2. openPatchPr — git.getRef, git.createRef, repos.createOrUpdateFileContents (per step),
  *      pulls.create
@@ -125,6 +126,7 @@ export function makeForkableFakeOctokit(cfg: MakeForkableOctokitConfig = {}): Oc
         listRepoWorkflows: async () => ({ data: { total_count: 0 } }),
       },
       git: {
+        getTree: fakeTree(files),
         getRef: async (params: unknown) => {
           cfg.calls?.getRef?.push(params);
           switch (cfg.getRefBehavior) {

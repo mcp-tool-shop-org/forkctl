@@ -102,6 +102,14 @@ describe("RenameApplyInputSchema", () => {
 });
 
 describe("RenameRollbackInputSchema", () => {
+  it("accepts generated receipt IDs and rejects malformed labels", () => {
+    const parse = (snapshotId: string) => RenameRollbackInputSchema.safeParse({ path: ".", snapshotId });
+    expect(parse("rename-1798761600-a1b2c3").success).toBe(true);
+    for (const id of ["", "last", "rename-0000", "rename-1798761600-short"]) {
+      expect(parse(id).success).toBe(false);
+    }
+  });
+
   it("requires path; snapshotId optional", () => {
     const r = RenameRollbackInputSchema.safeParse({ path: "./repo" });
     expect(r.success).toBe(true);

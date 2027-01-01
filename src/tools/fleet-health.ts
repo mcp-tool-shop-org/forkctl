@@ -44,7 +44,7 @@ export const fleetHealthTool: ToolDescriptor<FleetHealthInput, FleetHealthOutput
 
       // Share one throttled client and bound concurrent requests even at
       // the maximum limit. Indexed writes preserve order within status ties.
-      const results = new Array<ForkHealth>(limited.length);
+      const results: ForkHealth[] = [];
       let next = 0;
       let errors = 0;
       async function worker() {

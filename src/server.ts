@@ -7,9 +7,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { dispatch } from "./dispatch.js";
-import { buildOctokit } from "./lib/github.js";
-import { openState } from "./lib/state.js";
-import { Operations } from "./lib/operations.js";
+import { makeContext } from "./context.js";
 import { findTool, TOOLS } from "./tools/registry.js";
 import { VERSION } from "./index.js";
 
@@ -27,10 +25,8 @@ async function main(): Promise<void> {
     { capabilities: { tools: {} } },
   );
 
-  const octokit = buildOctokit();
-  const db = openState();
-  const operations = new Operations(db);
-  const ctx = { octokit, db, operations };
+  const ctx = makeContext();
+  server.onclose = () => ctx.db.close();
 
   // Advertise every tool with all four MCP behavior hints. `annotations` is
   // emitted verbatim from each descriptor, so `tools/list` exposes the
@@ -71,7 +67,7 @@ async function main(): Promise<void> {
   await server.connect(transport);
 }
 
-main().catch((err) => {
+await main().catch((err) => {
   // stderr only — stdio transport uses stdout
   process.stderr.write(
     `forkctl server fatal: ${err instanceof Error ? err.message : String(err)}\n`,

@@ -178,7 +178,11 @@ export function rewriteIdentifierVariants(
   name: string,
   variants: VariantSet,
 ): string | null {
-  if (name.length === 0) return null;
+  return buildIdentifierRewriter(variants)(name);
+}
+
+/** Precompile once per pass. Each call resets the matchers' cursors. */
+export function buildIdentifierRewriter(variants: VariantSet): (name: string) => string | null {
   const enabled = Object.values(variants)
     .filter((v) => v.enabled)
     .sort((a, b) => b.from.length - a.from.length);
@@ -190,7 +194,11 @@ export function rewriteIdentifierVariants(
     const re = buildIdentifierBoundaryRegex(v.from);
     if (re) matchers.push({ re, to: v.to });
   }
-  if (matchers.length === 0) return null;
+  return (name) => rewriteWithMatchers(name, matchers);
+}
+
+function rewriteWithMatchers(name: string, matchers: { re: RegExp; to: string }[]): string | null {
+  if (name.length === 0 || matchers.length === 0) return null;
 
   // Single-pass scan over the original identifier so replacement text is never
   // re-matched by another variant (e.g. `foo` -> `foo-v2` or `my-foo`).

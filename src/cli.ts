@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 import { Command } from "commander";
 import { dispatch } from "./dispatch.js";
-import { buildOctokit } from "./lib/github.js";
-import { openState } from "./lib/state.js";
-import { Operations } from "./lib/operations.js";
+import { makeContext } from "./context.js";
 import { findTool } from "./tools/registry.js";
-import type { ToolContext } from "./tools/types.js";
 import type { ToolResult } from "./lib/result.js";
 import { VERSION } from "./index.js";
 
@@ -16,23 +13,7 @@ import { VERSION } from "./index.js";
  * The MCP subcommand starts the MCP server (same binary).
  */
 
-function makeContext(toolName?: string): ToolContext {
-  // Rename tools (L7) don't make any GitHub API calls — don't require a
-  // token to run them. Build a lazy proxy instead that throws if misused.
-  const renameOnly = toolName !== undefined && toolName.startsWith("forkctl_rename_");
-  const octokit = renameOnly
-    ? (new Proxy({}, {
-        get() {
-          throw new Error("rename tools must not use octokit");
-        },
-      }) as unknown as ReturnType<typeof buildOctokit>)
-    : buildOctokit();
-  const db = openState();
-  const operations = new Operations(db);
-  return { octokit, db, operations };
-}
-
-function outputResult(result: ToolResult<unknown>, opts: { json?: boolean }): never {
+function outputResult(result: ToolResult<unknown>, opts: { json?: boolean }): void {
   if (opts.json) {
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   } else if (result.ok) {
@@ -41,18 +22,21 @@ function outputResult(result: ToolResult<unknown>, opts: { json?: boolean }): ne
     process.stderr.write(`ERROR ${result.error.code}: ${result.error.message}\n`);
     if (result.error.hint) process.stderr.write(`hint: ${result.error.hint}\n`);
   }
-  process.exit(result.ok ? 0 : 1);
+  process.exitCode = result.ok ? 0 : 1;
 }
 
-async function run<I>(toolName: string, input: I, opts: { json?: boolean }): Promise<never> {
+async function run<I>(toolName: string, input: I, opts: { json?: boolean }): Promise<void> {
   const tool = findTool(toolName);
   if (!tool) {
     process.stderr.write(`Unknown tool: ${toolName}\n`);
     process.exit(2);
   }
-  const ctx = makeContext(toolName);
-  const result = await dispatch(tool, input, ctx);
-  outputResult(result, opts);
+  const ctx = makeContext();
+  try {
+    outputResult(await dispatch(tool, input, ctx), opts);
+  } finally {
+    ctx.db.close();
+  }
 }
 
 const program = new Command();
@@ -321,9 +305,9 @@ renameCmd
   .requiredOption("--to <name>", "target canonical name (e.g. splitshift)")
   .option("--layers <list>", "comma-separated subset of identity,symbols,deep-ts,textual,post")
   .option("--exclude <globs...>", "additional glob patterns to skip")
-  .option("--lockfile-strategy <strategy>", "regenerate | skip", "regenerate")
+  .option("--lockfile-strategy <strategy>", "regenerate | skip", "skip")
   .option("--preserve-comments", "skip comment rewrites in source code", false)
-  .option("--deep-ts", "force-enable ts-morph deep TS pass", false)
+  .option("--deep-ts", "enable ts-morph deep TS pass (default: auto)")
   .option("--no-deep-ts", "force-disable ts-morph deep TS pass")
   .option("--brand", "product-brand mode — emit per-category hit counts in the plan", false)
   .option(
@@ -351,13 +335,16 @@ renameCmd
   .command("apply <path>")
   .description("Apply a rename plan (snapshot → identity → symbols → textual → post)")
   .requiredOption("--plan <plan>", "path to rename-plan.json produced by `plan`")
+  .option("--regenerate-lockfiles", "allow planned package manager commands in a trusted checkout")
+  .option("--verify", "run repository verification in a trusted checkout")
   .option("--no-verify", "skip the post-rename verify hook")
   .option("--json", "raw JSON output")
   .action(async (repoPath, opts) => {
     const input: Record<string, unknown> = {
       path: repoPath,
       plan: opts.plan,
-      verify: opts.verify !== false,
+      verify: opts.verify === true,
+      regenerateLockfiles: opts.regenerateLockfiles === true,
     };
     await run("forkctl_rename_apply", input, opts);
   });
@@ -381,7 +368,7 @@ program
     await import("./server.js");
   });
 
-program.parseAsync(process.argv).catch((err) => {
+await program.parseAsync(process.argv).catch((err) => {
   process.stderr.write(`forkctl cli fatal: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(1);
 });

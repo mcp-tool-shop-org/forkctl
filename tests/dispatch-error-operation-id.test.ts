@@ -36,6 +36,7 @@ interface ToyOutput {
 const toyTool: ToolDescriptor<ToyInput, ToyOutput> = {
   name: "forkctl_toy_error_with_op",
   description: "Test-only tool that registers an op then fails.",
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   inputSchema: z.object({ anything: z.string().optional() }),
   handler: async () => {
     return fail(
@@ -73,6 +74,7 @@ describe("dispatch extracts operationId from failure details (H4)", () => {
     const plainFailTool: ToolDescriptor<ToyInput, ToyOutput> = {
       name: "forkctl_toy_plain_fail",
       description: "fails without an op id",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({ anything: z.string().optional() }),
       handler: async () =>
         fail(new ForkctlError("INTERNAL", "plain", { hint: "no op" })),
@@ -92,6 +94,7 @@ describe("dispatch extracts operationId from failure details (H4)", () => {
     const flatShapeTool: ToolDescriptor<ToyInput, ToyOutput> = {
       name: "forkctl_toy_flat_op",
       description: "uses flat operationId in details",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({ anything: z.string().optional() }),
       handler: async () =>
         fail(

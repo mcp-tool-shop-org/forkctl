@@ -62,6 +62,7 @@ export const packageJsonEditor: IdentityEditor = {
     const out: IdentityEditorResult[] = [];
     for (const abs of files) {
       const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");
+      if (ctx.allowed && !ctx.allowed.has(rel)) continue;
       let raw: string;
       try {
         raw = await fs.readFile(abs, "utf8");

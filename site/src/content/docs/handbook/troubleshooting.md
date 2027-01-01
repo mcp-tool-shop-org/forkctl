@@ -235,15 +235,15 @@ forkctl make-forkable owner/source-repo --mode pr --branch forkctl/adoption-fixe
 
 #### `RENAME_PLAN_STALE`
 
-**What it means.** The `.forkctl/rename-plan.json` you passed to `apply` no longer matches the working tree — files changed between `plan` and `apply`.
+**What it means.** The plan is missing, predates saved rename options, or its settings or target directory changed. The fingerprint does not cover file contents.
 
 **How to recover.** Re-run `forkctl rename plan <path> --from <old> --to <new>` and re-review the new diff before calling `apply`.
 
 #### `RENAME_LOCKFILE_REGEN_FAILED`
 
-**What it means.** The post-pass deleted and tried to regenerate the lockfile (`npm install` / `pnpm install` / `cargo build` / `poetry lock` / `uv lock`) but the native install failed.
+**What it means.** An explicitly requested lockfile update failed. Forkctl attempts to restore the original file.
 
-**What to check.** `details.stderr` captures the toolchain's output. Most commonly: the package manager isn't installed, or a dependency no longer resolves.
+**What to check.** Read the warning in the rename receipt. If automatic recovery failed, the message identifies the backup file to restore.
 
 **How to recover.** Fix the toolchain or dependency issue, then regenerate the lockfile by hand. The rename itself is already applied; this is post-pass cleanup only.
 

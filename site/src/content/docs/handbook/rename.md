@@ -42,7 +42,9 @@ forkctl rename apply . --plan .forkctl/rename-plan.json
 forkctl rename rollback .
 ```
 
-Plan is always free. Apply is the only mutating command and it refuses to run without a plan file. There is no `--yes` — rename is consequential and the diff review is the point.
+Apply checks the target directory and saved plan options before taking a snapshot. If you have an older plan without these settings, generate and review it again. The fingerprint covers the options and path only. Replan if the working files change.
+
+By default, apply skips package managers and verification hooks. For a checkout you trust, plan with `--lockfile-strategy regenerate` and pass `--regenerate-lockfiles` to apply. Add `--verify` separately to run project code. These commands may use your network and environment.
 
 ## Under the hood — the five passes
 
@@ -74,10 +76,10 @@ Walks `*.md`, `*.mdx`, `*.txt`, `*.yml`, `*.yaml`, `*.toml` (non-identity fields
 
 Runs after A–D succeed. Idempotent.
 
-1. **Lockfile regeneration.** Deletes `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` / `Cargo.lock` / `poetry.lock` / `uv.lock`, then runs the native install command. Manual lockfile rewrites would corrupt integrity hashes — always regenerate.
+1. **Optional lockfile regeneration.** Forkctl backs up each lockfile and restores it on failure. For npm, pnpm and Yarn it requests that lifecycle scripts be disabled.
 2. **Path renames.** If `src/forkctl/` exists, `git mv` to `src/splitshift/`. Handles case-insensitive filesystems (Windows, macOS default) with a two-step `.tmp` rename.
 3. **Asset regeneration manifest.** Writes `.forkctl/asset-regen.json` listing every binary asset that likely needs to be remade. Never modified; surfaced as a TODO list.
-4. **Verify hook.** If the repo has `npm run verify` / `make verify` / `cargo check`, runs it and reports. Does not fail the rename on verify failure — it's a post-condition, not a gate.
+4. **Optional verification.** With `--verify`, forkctl checks for `npm run verify`, `make verify` or `cargo check`. The receipt records the result.
 
 ## Flags reference
 
@@ -89,7 +91,7 @@ Runs after A–D succeed. Idempotent.
 | `--to <name>` | string | **required** | Canonical new name |
 | `--layers <csv>` | `identity,symbols,deep-ts,textual,post` | all (deep-ts auto) | Restrict which passes plan |
 | `--exclude <glob>` | glob (repeatable) | — | Added to built-in excludes |
-| `--lockfile-strategy <mode>` | `regenerate \| skip` | `regenerate` | Post-pass lockfile behaviour |
+| `--lockfile-strategy <mode>` | `regenerate \| skip` | `skip` | Plan a package manager run only for a trusted checkout |
 | `--no-deep-ts` | — | — | Disable the ts-morph pass |
 | `--json` | — | — | Machine-readable output |
 
@@ -98,7 +100,8 @@ Runs after A–D succeed. Idempotent.
 | Flag | Type | Default | Notes |
 |---|---|---|---|
 | `--plan <path>` | string | **required** | Path to `rename-plan.json` |
-| `--plan-hash <sha>` | string | — | Optional stale-plan guard |
+| `--regenerate-lockfiles` | flag | off | Allow package managers if requested in the plan |
+| `--verify` | flag | off | Run the repository verification hook |
 | `--json` | — | — | Machine-readable output |
 
 ### `rename rollback`
@@ -107,7 +110,7 @@ Runs after A–D succeed. Idempotent.
 |---|---|---|---|
 | `--json` | — | — | Machine-readable output |
 
-Plan artifacts live at `.forkctl/rename-plan.json` and `.forkctl/rename-plan.diff`. Snapshots at `.forkctl/snapshots/rename-<timestamp>/`. All three paths are under the repo root, so `.gitignore` them if you don't want snapshots tracked.
+Plan artifacts live at `.forkctl/rename-plan.json` and `.forkctl/rename-plan.diff`. Snapshots at `.forkctl/snapshots/rename-<timestamp>-<suffix>/`. All three paths are under the repo root, so `.gitignore` them if you don't want snapshots tracked.
 
 ## Exclusions (always)
 
@@ -118,7 +121,7 @@ forkctl never touches `.git/`, `node_modules/`, `bower_components/`, `dist/`, `b
 Before apply mutates anything:
 
 - **git repos.** Record the pre-rename HEAD SHA + `git stash push --include-untracked` for any working-tree changes. Rollback = `git reset --hard <pre-rename-HEAD>` + `git stash pop` (if stash existed).
-- **non-git repos.** Tarball the working tree (excluding standard excludes). Rollback = extract tarball over the working tree.
+- **non-git repos.** Copy the working tree with standard exclusions. Rollback restores saved files and leaves any new files in place.
 
 Snapshots live for 7 days, garbage-collected on the next `forkctl` command.
 

@@ -1,21 +1,16 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { newFixture, type FixtureRepo } from "../_helpers/rename-fixtures.js";
 import { buildVariantSet } from "../../src/lib/rename/variants.js";
 import { runPostPass, type PostPassOptions } from "../../src/lib/rename/post.js";
 import { walkRepo } from "../../src/lib/rename/walk.js";
 
-/**
- * Covers design §3 Pass E (post-rename) + F6.
- *
- * Tests avoid invoking real package managers (`npm install` etc) because
- * they're network-dependent, slow, and would fail in CI. Instead we assert
- * the DETECTION + MANIFEST surface with `lockfileStrategy: "skip"`, plus
- * path rename + asset-regen + idempotence without triggering install.
- *
- * The actual install-exec path is a shell-out — out of scope for unit-level
- * tests; it's exercised by higher-level integration tests on the CI runner.
- */
+import { runCommand } from "../../src/lib/rename/run-command.js";
+
+vi.mock("../../src/lib/rename/run-command.js", () => ({ runCommand: vi.fn() }));
+const run = vi.mocked(runCommand);
+const success = { ok: true, stdout: "", stderr: "", timedOut: false };
+afterEach(() => { run.mockReset(); });
 
 async function makeOpts(
   fx: FixtureRepo,
@@ -89,10 +84,27 @@ describe("post pass — lockfile detection (F6)", () => {
     expect(existsSync(fx.resolve("package-lock.json"))).toBe(true);
   });
 
-  // Lockfile regen failure (RENAME_LOCKFILE_REGEN_FAILED warning) is surfaced
-  // when the install command fails. That requires invoking a package manager,
-  // which we deliberately avoid here.
-  it.todo("on regen failure, surfaces RENAME_LOCKFILE_REGEN_FAILED with stderr (integration-level)");
+  it("restores the original lockfile when a package manager fails after a partial write", async () => {
+    fx = newFixture();
+    fx.write("package-lock.json", "original");
+    run.mockImplementationOnce(async () => {
+      fx.write("package-lock.json", "partial");
+      return { ...success, ok: false, stderr: "install failed" };
+    });
+    const r = await runPostPass(await makeOpts(fx, { apply: true, lockfileStrategy: "regenerate" }));
+    expect(r.lockfilesRegenerated).toEqual([]);
+    expect(r.warnings[0]).toMatchObject({ code: "RENAME_LOCKFILE_REGEN_FAILED", message: "install failed" });
+    expect(readFileSync(fx.resolve("package-lock.json"), "utf8")).toBe("original");
+  });
+
+  it("requests only a lockfile update with lifecycle scripts disabled", async () => {
+    fx = newFixture();
+    fx.write("package-lock.json", "original");
+    run.mockResolvedValueOnce(success);
+    const r = await runPostPass(await makeOpts(fx, { apply: true, lockfileStrategy: "regenerate" }));
+    expect(run).toHaveBeenCalledWith(fx.root, "npm", ["install", "--package-lock-only", "--ignore-scripts"], 180000);
+    expect(r.lockfilesRegenerated).toEqual(["package-lock.json"]);
+  });
 });
 
 describe("post pass — path rename detection (F6)", () => {
@@ -140,13 +152,37 @@ describe("post pass — path rename detection (F6)", () => {
     expect(existsSync(fx.resolve("src/splitshift.ts"))).toBe(true);
   });
 
-  // The two-step case-only rename is relevant on case-insensitive FS
-  // (Windows/macOS default). On case-SENSITIVE FS (most CI Linux) the
-  // straight rename works in one shot, so the two-step path isn't
-  // exercised. We record the expected behavior as a todo for a future
-  // case-insensitive-FS-aware test harness.
-  it.todo("case-only rename `foo` → `Foo` uses the .forkable.tmp two-step on case-insensitive FS");
-  it.todo("updates import specifiers that pointed at the old path (belongs to symbols pass, not post)");
+  it("keeps temporary names in the same directory and recovers a failed second move", async () => {
+    fx = newFixture();
+    fx.write(".git/HEAD", "ref: refs/heads/main\n");
+    fx.write("nested/forkable.ts", "file");
+    const variants = buildVariantSet("forkable", "splitshift");
+    for (const v of Object.values(variants)) v.enabled = false;
+    variants["kebab-case"] = { from: "forkable", to: "Forkable", enabled: true };
+    run.mockResolvedValueOnce(success)
+      .mockResolvedValueOnce({ ...success, ok: false, stderr: "destination busy" })
+      .mockResolvedValueOnce(success);
+    const r = await runPostPass(await makeOpts(fx, { apply: true, variants }));
+    const tmp = run.mock.calls[0]![2][3]!;
+    expect(tmp).toMatch(/^nested\/\.forkctl-.*\.tmp$/);
+    expect(run.mock.calls.map(c => c[2])).toEqual([
+      ["mv", "--", "nested/forkable.ts", tmp],
+      ["mv", "--", tmp, "nested/Forkable.ts"],
+      ["mv", "--", tmp, "nested/forkable.ts"],
+    ]);
+    expect(r.pathsMoved).toEqual([]);
+    expect(r.warnings[0]?.code).toBe("RENAME_PATH_MOVE_FAILED");
+  });
+
+  it("preserves both files on a destination collision", async () => {
+    fx = newFixture();
+    fx.write("forkable.ts", "source");
+    fx.write("splitshift.ts", "existing");
+    const r = await runPostPass(await makeOpts(fx, { apply: true }));
+    expect(r.pathsMoved).toEqual([]);
+    expect(readFileSync(fx.resolve("forkable.ts"), "utf8")).toBe("source");
+    expect(readFileSync(fx.resolve("splitshift.ts"), "utf8")).toBe("existing");
+  });
 });
 
 describe("post pass — asset regeneration manifest (F6)", () => {
@@ -203,10 +239,14 @@ describe("post pass — verify hook (F6)", () => {
     expect(r.verify).toBeUndefined();
   });
 
-  // Running npm run verify requires an actual npm install to resolve the
-  // script — covered by higher-level integration tests; unit tests skip.
-  it.todo("invokes `npm run verify` when scripts.verify exists (integration-level)");
-  it.todo("verify failure does NOT fail the rename — reported as post-condition (integration-level)");
+  it.each([true, false])("reports the opted-in verify result (ok=%s)", async ok => {
+    fx = newFixture();
+    fx.write("package.json", JSON.stringify({ scripts: { verify: "verify" } }));
+    run.mockResolvedValueOnce({ ...success, ok, stdout: "report" });
+    const r = await runPostPass(await makeOpts(fx, { apply: true, runVerify: true }));
+    expect(run).toHaveBeenCalledWith(fx.root, "npm", ["run", "verify"], 240000);
+    expect(r.verify).toEqual({ ran: true, ok, output: "report" });
+  });
 });
 
 describe("post pass — idempotence", () => {

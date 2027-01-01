@@ -1,30 +1,44 @@
-import { describe, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { newFixture, type FixtureRepo } from "../_helpers/rename-fixtures.js";
+import { runDeepTsPass } from "../../src/lib/rename/deep-ts.js";
+import { walkRepo } from "../../src/lib/rename/walk.js";
+import { buildVariantSet } from "../../src/lib/rename/variants.js";
 
-/**
- * Covers design §3 Pass C (TS deep pass) + F8.
- *
- * F8 (`src/lib/rename/deep-ts.ts`) was intentionally deferred in wave 5 —
- * see F:/AI/dogfood-labs/swarms/swarm-1776672621-c975/wave-5/backend.summary.md:
- *
- *   > F8 (ts-morph deep pass) — not implemented. ast-grep symbols pass (F4)
- *   > already handles the 95% case for TypeScript … Scope of F1–F7 is a
- *   > complete shippable surface. F8 can be slotted as
- *   > `src/lib/rename/deep-ts.ts` with auto-enable on `tsconfig.json`
- *   > presence.
- *
- * `deepTs?: boolean` is already threaded through the input schema + plan
- * fingerprint, so promoting these `.todo()` entries to live tests is an
- * additive change once the module lands. Until then they stay todo with a
- * clear reason so the coordinator's build gate isn't polluted with failing
- * placeholders.
- */
+describe("deep TypeScript pass", () => {
+  let fx: FixtureRepo;
+  beforeEach(() => {
+    fx = newFixture();
+    fx.write("tsconfig.json", JSON.stringify({ include: ["*.ts"] }));
+    fx.write("lib.ts", "export class Forkable<T> { value?: T }\n");
+    fx.write("index.ts", "export { Forkable } from './lib';\n");
+    fx.write("other.ts", "function check() { const Forkable = 1; return Forkable; }\n");
+  });
+  afterEach(() => fx.cleanup());
+  const read = (file: string) => readFileSync(fx.resolve(file), "utf8");
+  const options = () => ({ repoRoot: fx.root, variants: buildVariantSet("forkable", "splitshift") });
 
-describe("deep-ts pass (F8) — deferred, module not yet implemented", () => {
-  it.todo("rewrites re-export specifier `export { Forkable } from './forkable'` (awaits F8: src/lib/rename/deep-ts.ts)");
-  it.todo("rewrites the re-export *source filename* pointer so post-pass path move aligns (awaits F8)");
-  it.todo("handles barrel files — index.ts that re-exports ./forkable (awaits F8)");
-  it.todo("is auto-enabled when tsconfig.json + ts-morph resolve cleanly (awaits F8)");
-  it.todo("is skipped when `deepTs: false` input flag is set (awaits F8)");
-  it.todo("does NOT rename a shadowed local variable in an unrelated function (awaits F8)");
-  it.todo("preserves all non-symbol TS content (types, generics) untouched (awaits F8)");
+  it("auto-detects tsconfig and previews re-exports without writing", async () => {
+    const result = await runDeepTsPass({ ...options(), apply: false });
+    expect(result.ran).toBe(true);
+    expect(result.filesChanged).toEqual(new Set(["lib.ts", "index.ts"]));
+    expect(read("index.ts")).toContain("export { Forkable }");
+  });
+
+  it("saves only included declarations and references", async () => {
+    fx.write("ignored.ts", "export { Forkable } from './lib';\n");
+    const files = await walkRepo(fx.root, { exclude: ["ignored.ts"] });
+    const result = await runDeepTsPass({ ...options(), files, apply: true });
+    expect(result.filesChanged).toEqual(new Set(["lib.ts", "index.ts"]));
+    expect(read("lib.ts")).toBe("export class Splitshift<T> { value?: T }\n");
+    expect(read("index.ts")).toBe("export { Splitshift } from './lib';\n");
+    expect(read("ignored.ts")).toContain("export { Forkable }");
+    expect(read("other.ts")).toContain("const Forkable = 1");
+  });
+
+  it("respects explicit opt-out", async () => {
+    const result = await runDeepTsPass({ ...options(), apply: true, deepTs: false });
+    expect(result).toMatchObject({ ran: false, skipReason: "opt-out" });
+    expect(read("lib.ts")).toContain("Forkable<T>");
+  });
 });

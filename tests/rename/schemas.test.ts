@@ -26,7 +26,7 @@ describe("RenamePlanInputSchema", () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.layers).toEqual(["identity", "symbols", "textual", "post"]);
-    expect(result.data.lockfileStrategy).toBe("regenerate");
+    expect(result.data.lockfileStrategy).toBe("skip");
     expect(result.data.historyRewrite).toBe(false);
     expect(result.data.preserveHistory).toBe(true);
   });
@@ -94,14 +94,22 @@ describe("RenameApplyInputSchema", () => {
     expect(bad.success).toBe(false);
   });
 
-  it("defaults verify to true", () => {
+  it("defaults verify to false", () => {
     const r = RenameApplyInputSchema.safeParse({ path: "./repo", plan: "./plan.json" });
     expect(r.success).toBe(true);
-    if (r.success) expect(r.data.verify).toBe(true);
+    if (r.success) expect(r.data.verify).toBe(false);
   });
 });
 
 describe("RenameRollbackInputSchema", () => {
+  it("accepts generated receipt IDs and rejects malformed labels", () => {
+    const parse = (snapshotId: string) => RenameRollbackInputSchema.safeParse({ path: ".", snapshotId });
+    expect(parse("rename-1798761600-a1b2c3").success).toBe(true);
+    for (const id of ["", "last", "rename-0000", "rename-1798761600-short"]) {
+      expect(parse(id).success).toBe(false);
+    }
+  });
+
   it("requires path; snapshotId optional", () => {
     const r = RenameRollbackInputSchema.safeParse({ path: "./repo" });
     expect(r.success).toBe(true);

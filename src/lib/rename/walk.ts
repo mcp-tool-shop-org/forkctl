@@ -6,7 +6,7 @@
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
-import { isInExcludedDir } from "./exclusions.js";
+import { isInExcludedDir, isLockfile } from "./exclusions.js";
 
 /** Simple glob matcher: supports `*`, `**`, and path-separator-sensitive segments. */
 export function matchGlob(pattern: string, relPath: string): boolean {
@@ -126,6 +126,7 @@ export interface LanguageManifest {
 export function buildLanguageManifest(files: readonly WalkedFile[]): LanguageManifest {
   const byLanguage: Record<string, string[]> = {};
   for (const f of files) {
+    if (isLockfile(f.rel)) continue;
     const lang = languageForFile(f.rel);
     if (!lang) continue;
     if (!byLanguage[lang]) byLanguage[lang] = [];

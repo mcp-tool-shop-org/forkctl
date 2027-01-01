@@ -1,6 +1,6 @@
 import { ZodError } from "zod";
 import { AuditLog } from "./lib/audit.js";
-import { ForkctlError } from "./lib/errors.js";
+import { asForkctlError, ForkctlError } from "./lib/errors.js";
 import { fail, type ToolResult } from "./lib/result.js";
 import type { ToolContext, ToolDescriptor } from "./tools/types.js";
 
@@ -28,7 +28,15 @@ export async function dispatch<I, O>(
     recordAudit(ctx, tool.name, rawInput, false, err.toUserPayload());
     return fail(err);
   }
-  const result = await tool.handler(parsed.data as I, ctx);
+  // Resolve credentials before a remote handler can start a local operation
+  // or turn a missing token into a partial batch result.
+  let result: ToolResult<O>;
+  try {
+    if (tool.annotations.openWorldHint) void ctx.octokit;
+    result = await tool.handler(parsed.data as I, ctx);
+  } catch (err) {
+    result = fail(asForkctlError(err));
+  }
   const operationId = extractOperationId(result);
   recordAudit(ctx, tool.name, parsed.data, result.ok, result.ok ? result.data : result.error, operationId);
   return result;

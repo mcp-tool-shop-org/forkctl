@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import fc from "fast-check";
 import { z } from "zod";
 import { TOOLS } from "../src/tools/registry.js";
 import { toolInputJsonSchema } from "../src/tools/json-schema.js";
@@ -37,6 +38,14 @@ describe("tool input JSON Schema", () => {
         expect(result.error.issues.some(issue => issue.code === "unrecognized_keys"), tool.name).toBe(true);
       }
     }
+  });
+
+  it("rejects extra keys even alongside valid inputs", () => {
+    const tool = TOOLS.find(t => t.name === "forkctl_audit_log")!;
+    fc.assert(fc.property(fc.string(), fc.jsonValue(), (key, value) => {
+      const result = tool.inputSchema.safeParse({ limit: 5, ["extra_" + key]: value });
+      expect(result.success).toBe(false);
+    }));
   });
 
   it("also refuses unknown nested drift fields", () => {

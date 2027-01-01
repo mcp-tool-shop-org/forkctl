@@ -23,7 +23,7 @@ Every forkctl tool returns either `{ ok: true, data }` or `{ ok: false, error: {
 - `details.issues` — an array of `{ path, message }` — tells you exactly which field is wrong.
 - If you're calling from MCP, the LLM may have hallucinated a field name. Compare against the schema in [Reference](../reference/).
 
-**How to recover.** Fix the offending input and call again. No state was created.
+**How to recover.** Check the field names and values, then call again. The audit log records the rejected input.
 
 **Example.**
 
@@ -40,7 +40,7 @@ Every forkctl tool returns either `{ ok: true, data }` or `{ ok: false, error: {
 
 #### `MISSING_TOKEN`
 
-**What it means.** No `GITHUB_TOKEN` was set in the environment.
+**What it means.** A GitHub tool was called without `GITHUB_TOKEN`. Local tools, MCP startup and tool listing work without it.
 
 **What to check.** Did you export it in the shell that launched forkctl? For MCP, is it in the `env` block of the server config?
 
@@ -57,7 +57,7 @@ For MCP, put it in the server config `env`, not in a separate dotfile — forkct
 
 **What it means.** A `source`, `repo`, or similar field didn't match `owner/repo`. Common causes: leading `https://`, trailing `.git`, or whitespace.
 
-**How to recover.** Strip the URL to bare `owner/repo`. No slashes, no scheme, no `.git`.
+**How to recover.** Pass `owner/repo` with a single slash between the owner and repository. Remove the URL scheme, host and trailing `.git`.
 
 ### GitHub API
 

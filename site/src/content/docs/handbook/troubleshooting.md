@@ -411,7 +411,7 @@ Open an issue when:
 
 **Template** — copy, fill in, paste into the issue body:
 
-```markdown
+````markdown
 **forkctl version:** (output of `forkctl --version`)
 **Node version:** (output of `node --version`)
 **OS:** macOS / Linux / Windows
@@ -433,6 +433,6 @@ Paste the full error payload, or the stdout/stderr. If it's a JSON error, includ
 **State DB notes (optional)**
 
 Anything relevant from the audit log for the last few calls. Secrets are already redacted at write time.
-```
+````
 
 Issue tracker: https://github.com/mcp-tool-shop-org/forkctl/issues

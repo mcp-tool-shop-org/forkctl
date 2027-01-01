@@ -18,6 +18,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Handbook', items: [{ autogenerate: { directory: 'handbook' } }] },
       ],
+      components: { Head: './src/HandbookHead.astro' },
       customCss: ['./src/styles/starlight-custom.css'],
     }),
   ],

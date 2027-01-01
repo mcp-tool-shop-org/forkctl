@@ -7,6 +7,8 @@ sidebar:
 
 Every tool is a `ToolDescriptor<TInput, TOutput>` with a Zod-validated input schema. The MCP and CLI surfaces both call the same handlers through the central `dispatch()` boundary.
 
+Unknown input fields return `INVALID_INPUT`, including unexpected keys in nested drift findings. Use MCP `tools/list` to see accepted fields, descriptions and defaults.
+
 ## Assessment
 
 ### `forkctl_assess`

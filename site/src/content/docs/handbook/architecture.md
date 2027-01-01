@@ -108,9 +108,9 @@ forkctl's sync layer never force-pushes. There are exactly three ways a sync can
 
 ```
 <state-dir>/
-  forkable-state.db          # SQLite, WAL mode
-  forkable-state.db-wal
-  forkable-state.db-shm
+  forkctl-state.db          # SQLite, WAL mode
+  forkctl-state.db-wal
+  forkctl-state.db-shm
 ```
 
 Two tables:

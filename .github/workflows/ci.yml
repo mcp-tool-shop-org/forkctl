@@ -33,6 +33,7 @@ permissions: {}
 jobs:
   verify:
     name: Verify (typecheck, test, build)
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -194,6 +195,7 @@ jobs:
 
   package-verify:
     name: Package verify (tarball contents + install resolves)
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     needs: verify
     permissions:

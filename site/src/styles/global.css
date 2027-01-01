@@ -1,3 +1,23 @@
 @import "tailwindcss";
 @import "@mcptoolshop/site-theme/styles/theme.css";
 @source "../../node_modules/@mcptoolshop/site-theme";
+
+/* Keep long command lines inside the card and allow prose to wrap. */
+#main .grid > * { min-inline-size: 0; }
+#main :is(h1, h2, h3, p, li) { overflow-wrap: anywhere; }
+#main :has(> table) { overflow-x: auto; }
+#main pre { max-inline-size: 100%; }
+:is(a, summary).border-edge { border-color: #90909d; }
+
+footer a:focus-visible,
+#main [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  :is(a, summary, button, [tabindex="0"]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 3px;
+  }
+}

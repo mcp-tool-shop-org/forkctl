@@ -32,10 +32,25 @@ function notFound(): RequestError {
   });
 }
 
+export function fakeTree(files: Set<string>) {
+  return async ({ tree_sha }: { tree_sha: string }) => {
+    const prefix = tree_sha.startsWith("dir:") ? tree_sha.slice(4) : "";
+    const entries = new Map<string, { path: string; type: string; sha: string }>();
+    for (const file of files) {
+      if (!file.startsWith(prefix)) continue;
+      const [name, ...rest] = file.slice(prefix.length).split("/");
+      if (!name) continue;
+      entries.set(name, { path: name, type: rest.length ? "tree" : "blob", sha: "dir:" + prefix + name + "/" });
+    }
+    return { data: { truncated: false, tree: [...entries.values()] } };
+  };
+}
+
 export function fakeOctokit(cfg: FakeRepoConfig): Octokit {
   const files = new Set(cfg.files ?? []);
   return {
     rest: {
+      git: { getTree: fakeTree(files) },
       repos: {
         get: async () => ({
           data: {

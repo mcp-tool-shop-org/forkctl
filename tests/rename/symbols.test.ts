@@ -282,6 +282,22 @@ describe("symbols pass — source-code string literals (§9.3 default-on)", () =
     expect(raw).not.toContain('"forkable"');
   });
 
+  it("filters unrelated strings and avoids overlapping edits in templates", async () => {
+    fx = newFixture();
+    const padding = Array.from({ length: 500 }, (_, i) => `"item-${i}"`).join(",");
+    const source = 'const forkable = 1;\nconst list = [' + padding +
+      ', "forkable_init", "makeForkableTool", `item ${forkable}`, `forkable ${forkable}`];\n';
+    fx.write("src/mixed.ts", source);
+    fx.write("src/plain.ts", "const label = 'unrelated';\n");
+    const result = await runSymbolsPass(await makeOpts(fx));
+    if (!result.available) return;
+    expect([...result.filesChanged]).toEqual(["src/mixed.ts"]);
+    expect(readFileSync(fx.resolve("src/mixed.ts"), "utf8")).toBe(
+      source.replaceAll("forkable", "splitshift").replace("Forkable", "Splitshift"),
+    );
+    expect(result.changes.filter(c => c.kind.endsWith(":string"))).toHaveLength(3);
+  });
+
   it("rewrites snake_case tool-name string literal (forkable_assess → splitshift_assess)", async () => {
     fx = newFixture();
     fx.write("src/reg.ts", 'export const tools = ["forkable_assess", "forkable_plan"];\n');

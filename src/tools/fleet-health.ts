@@ -42,16 +42,24 @@ export const fleetHealthTool: ToolDescriptor<FleetHealthInput, FleetHealthOutput
       const inputs = input.forks ?? (await listMyForkRefs(ctx.octokit, input.limit));
       const limited = inputs.slice(0, input.limit);
 
-      const results: ForkHealth[] = [];
+      // Share one throttled client and bound concurrent requests even at
+      // the maximum limit. Indexed writes preserve order within status ties.
+      const results = new Array<ForkHealth>(limited.length);
+      let next = 0;
       let errors = 0;
-      for (const ref of limited) {
-        try {
-          results.push(await healthOne(ctx.octokit, ref));
-        } catch (err) {
-          errors++;
-          results.push(errorEntry(ref, err));
+      async function worker() {
+        while (next < limited.length) {
+          const index = next++;
+          const ref = limited[index]!;
+          try {
+            results[index] = await healthOne(ctx.octokit, ref);
+          } catch (err) {
+            errors++;
+            results[index] = errorEntry(ref, mapGitHubError(err));
+          }
         }
       }
+      await Promise.all(Array.from({ length: Math.min(4, limited.length) }, worker));
 
       // Sort: diverged > behind > ahead > in_sync > no_upstream > error
       const rank: Record<ForkHealth["status"], number> = {

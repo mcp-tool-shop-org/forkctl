@@ -29,6 +29,7 @@ export interface ForkPolicyVerdict {
 }
 
 interface RepoLite {
+  is_template?: boolean;
   visibility?: string;
   private: boolean;
   archived: boolean;
@@ -45,6 +46,11 @@ export async function resolveForkPolicy(
   owner: string,
   repo: string,
 ): Promise<ForkPolicyVerdict> {
+  return (await resolveForkSource(octokit, owner, repo)).verdict;
+}
+
+/** Share the repository response between template selection and policy checks. */
+export async function resolveForkSource(octokit: Octokit, owner: string, repo: string) {
   let repoData: RepoLite;
   try {
     const res = await octokit.rest.repos.get({ owner, repo });
@@ -53,6 +59,13 @@ export async function resolveForkPolicy(
     throw mapGitHubError(err);
   }
 
+  return {
+    isTemplate: repoData.is_template ?? false,
+    verdict: await evaluatePolicy(octokit, repoData),
+  };
+}
+
+async function evaluatePolicy(octokit: Octokit, repoData: RepoLite): Promise<ForkPolicyVerdict> {
   const visibility = (repoData.visibility ?? (repoData.private ? "private" : "public")) as
     | "public"
     | "private"

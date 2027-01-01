@@ -7,10 +7,10 @@ import type { RepoSnapshot } from "./readiness.js";
  *
  * Calls used:
  *   GET /repos/{owner}/{repo}                 (1)
- *   GET /repos/{owner}/{repo}/contents/{path} (parallel; 404 = absent)
+ *   GET /repos/{owner}/{repo}/git/trees/{sha} (root and relevant directories)
  *   GET /repos/{owner}/{repo}/branches?per_page=100 (1, capped)
  *   GET /repos/{owner}/{repo}/actions/workflows (1)
- *   GET /repos/{owner}/{repo}/commits?per_page=1 (1, for last commit timestamp)
+ *   GET /repos/{owner}/{repo}/readme (1)
  */
 
 const KEY_FILES = [
@@ -62,7 +62,7 @@ export async function fetchSnapshot(
 
   const [readme, fileFlags, branchCount, workflowsCount] = await Promise.all([
     fetchReadme(octokit, owner, repo),
-    fetchFileFlags(octokit, owner, repo),
+    fetchFileFlags(octokit, owner, repo, repoData.default_branch),
     fetchBranchCount(octokit, owner, repo),
     fetchWorkflowsCount(octokit, owner, repo),
   ]);
@@ -129,19 +129,44 @@ async function fetchFileFlags(
   octokit: Octokit,
   owner: string,
   repo: string,
+  branch: string,
 ): Promise<Set<string>> {
   const present = new Set<string>();
-  await Promise.all(
-    KEY_FILES.map(async (path) => {
+
+  // A shallow listing skips unrelated subtrees and never downloads blobs.
+  // Only fall back to individual paths for incomplete directory listings.
+  async function inspect(tree: string, prefix: string, paths: readonly string[]): Promise<void> {
+    try {
+      const { data } = await octokit.rest.git.getTree({ owner, repo, tree_sha: tree });
+      if (!data.truncated) {
+        const children: Promise<void>[] = [];
+        for (const entry of data.tree) {
+          if (!entry.path) continue;
+          const name = prefix + entry.path;
+          if (entry.type === "blob" && paths.includes(name)) present.add(name);
+          if (entry.type !== "tree" || !entry.sha) continue;
+          const nested = paths.filter(path => path.startsWith(name + "/"));
+          if (nested.length) children.push(inspect(entry.sha, name + "/", nested));
+        }
+        await Promise.all(children);
+        return;
+      }
+    } catch (err) {
+      const e = mapGitHubError(err);
+      if (e.code !== "GITHUB_NOT_FOUND" && e.code !== "GITHUB_CONFLICT") throw e;
+    }
+
+    await Promise.all(paths.map(async path => {
       try {
-        await octokit.rest.repos.getContent({ owner, repo, path });
-        present.add(path);
+        const { data } = await octokit.rest.repos.getContent({ owner, repo, path });
+        if (!Array.isArray(data) && data.type === "file") present.add(path);
       } catch (err) {
         const e = mapGitHubError(err);
         if (e.code !== "GITHUB_NOT_FOUND") throw e;
       }
-    }),
-  );
+    }));
+  }
+  await inspect(branch, "", KEY_FILES);
   return present;
 }
 

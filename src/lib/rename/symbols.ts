@@ -13,7 +13,7 @@ import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { RenameChange, RenameWarning, StringsMode } from "../../schemas/rename.js";
 import type { VariantSet } from "./variants.js";
-import { escapeRegex, rewriteIdentifierVariants } from "./variants.js";
+import { buildIdentifierRewriter, escapeRegex } from "./variants.js";
 import type { WalkedFile } from "./walk.js";
 
 // ast-grep has two shapes across versions; we import defensively.
@@ -176,6 +176,9 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
 
   const alternation = buildAlternation(opts.variants);
   if (!alternation) return result;
+  const loose = `(${alternation.alt})`;
+  const candidate = new RegExp(loose);
+  const rewriteIdentifier = buildIdentifierRewriter(opts.variants);
 
   // Track languages we've already warned about so we don't spam one warning
   // per file — one warning per unsupported language, with the file count.
@@ -207,6 +210,7 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
       } catch {
         continue;
       }
+      if (!candidate.test(source)) continue;
       const sg = (mod as unknown as {
         parse: (lang: string, src: string) => { root: () => { findAll: (rule: unknown) => { text: () => string; range: () => { start: { line: number; column: number }; end: { line: number; column: number } } }[] } };
       });
@@ -250,12 +254,13 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
       };
 
       /** Dedupe overlapping matches by offset range. */
+      const identifierRanges = new Set<string>();
       const pushUnique = (target: HitRange[], hits: HitRange[]) => {
         for (const h of hits) {
-          const dup = target.some(
-            (t) => t.startOffset === h.startOffset && t.endOffset === h.endOffset,
-          );
-          if (!dup) target.push(h);
+          const key = h.startOffset + ":" + h.endOffset;
+          if (identifierRanges.has(key)) continue;
+          identifierRanges.add(key);
+          target.push(h);
         }
       };
 
@@ -273,7 +278,6 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
       //   property_identifier          — method names, enum members, object keys
       //   shorthand_property_identifier — { foo } shorthand
       const identMatches: HitRange[] = [];
-      const loose = `(${alternation.alt})`;
       pushUnique(
         identMatches,
         findKind({ rule: { kind: "identifier", regex: loose } }),
@@ -297,7 +301,7 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
       const commentHits: { before: string; after: string; line: number; startOffset: number; endOffset: number }[] = [];
       if (!opts.preserveComments) {
         try {
-          const commentMatches = root.findAll({ rule: { kind: "comment" } }) as unknown as Array<{
+          const commentMatches = root.findAll({ rule: { kind: "comment", regex: loose } }) as unknown as Array<{
             text: () => string;
             range: () => { start: { line: number; column: number; index?: number }; end: { line: number; column: number; index?: number } };
           }>;
@@ -339,51 +343,55 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
       const rewriteStringBody = (body: string): string => {
         let out = body.replace(wordRe, (match) => alternation.map.get(match) ?? match);
         out = out.replace(/[A-Za-z0-9_-]+/g, (word) => {
-          const r = rewriteIdentifierVariants(word, opts.variants);
+          if (!candidate.test(word)) return word;
+          const r = rewriteIdentifier(word);
           return r ?? word;
         });
         return out;
       };
 
-      const stringFragmentMatches = findKind({ rule: { kind: "string_fragment" } });
-      const seenFragmentOffsets = new Set<string>();
       if (stringsMode !== "off") {
+        const stringFragmentMatches = findKind({ rule: { kind: "string_fragment", regex: loose } })
+          .sort((a, b) => a.startOffset - b.startOffset);
         for (const m of stringFragmentMatches) {
           const replaced = rewriteStringBody(m.text);
           if (replaced !== m.text) {
             stringHits.push({ before: m.text, after: replaced, line: m.line, startOffset: m.startOffset, endOffset: m.endOffset });
-            seenFragmentOffsets.add(`${m.startOffset}:${m.endOffset}`);
           }
         }
-      }
-      // Fallback for languages/grammars that don't expose string_fragment —
-      // operate on the string node itself, but only rewrite the interior to
-      // avoid clobbering the quote characters.
-      if (stringsMode !== "off")
-      for (const kind of ["string", "template_string"]) {
-        const stringNodeMatches = findKind({ rule: { kind } });
-        for (const m of stringNodeMatches) {
-          // Skip if a fragment inside this string already covered the rewrite.
-          const hasFragmentInside = stringFragmentMatches.some(
-            (f) => f.startOffset >= m.startOffset && f.endOffset <= m.endOffset,
-          );
-          if (hasFragmentInside) continue;
-          if (seenFragmentOffsets.has(`${m.startOffset}:${m.endOffset}`)) continue;
-          // Heuristic: preserve first and last char (quote / backtick) and
-          // rewrite only the body.
-          if (m.text.length < 2) continue;
-          const first = m.text[0];
-          const last = m.text[m.text.length - 1];
-          const body = m.text.slice(1, -1);
-          const replacedBody = rewriteStringBody(body);
-          if (replacedBody !== body) {
-            stringHits.push({
-              before: m.text,
-              after: `${first}${replacedBody}${last}`,
-              line: m.line,
-              startOffset: m.startOffset,
-              endOffset: m.endOffset,
-            });
+
+        // Locate the first candidate fragment within a wrapper. Re-scanning
+        // every fragment for every literal makes large files quadratic.
+        for (const kind of ["string", "template_string"]) {
+          const stringNodeMatches = findKind({ rule: { kind, regex: loose } });
+          for (const m of stringNodeMatches) {
+            let lo = 0;
+            let hi = stringFragmentMatches.length;
+            while (lo < hi) {
+              const mid = (lo + hi) >>> 1;
+              if (stringFragmentMatches[mid]!.startOffset < m.startOffset) lo = mid + 1;
+              else hi = mid;
+            }
+            const fragment = stringFragmentMatches[lo];
+            if (fragment && fragment.endOffset <= m.endOffset) continue;
+            // Interpolation expressions have their own identifier edits.
+            if (kind === "template_string" && m.text.includes("${")) continue;
+            // Heuristic: preserve first and last char (quote / backtick) and
+            // rewrite only the body.
+            if (m.text.length < 2) continue;
+            const first = m.text[0];
+            const last = m.text[m.text.length - 1];
+            const body = m.text.slice(1, -1);
+            const replacedBody = rewriteStringBody(body);
+            if (replacedBody !== body) {
+              stringHits.push({
+                before: m.text,
+                after: `${first}${replacedBody}${last}`,
+                line: m.line,
+                startOffset: m.startOffset,
+                endOffset: m.endOffset,
+              });
+            }
           }
         }
       }
@@ -406,7 +414,7 @@ export async function runSymbolsPass(opts: SymbolsPassOptions): Promise<SymbolsP
         // Compound identifier (e.g. `ForkableError`, `makeForkableTool`):
         // defer to case-aware word-boundary rewrite.
         if (!to) {
-          const rewritten = rewriteIdentifierVariants(m.text, opts.variants);
+          const rewritten = rewriteIdentifier(m.text);
           if (rewritten === null) continue;
           to = rewritten;
         }

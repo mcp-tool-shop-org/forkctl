@@ -7,6 +7,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
+      - "tsconfig.tests.json"
       - "vitest.config.ts"
       - "src/**"
       - "tests/**"
@@ -85,6 +86,14 @@ jobs:
 
       - name: Verify TypeScript types
         run: npm run typecheck
+
+      - name: Check source and test code
+        shell: bash
+        run: |
+          status=0
+          npm run typecheck:tests || status=1
+          npm run lint || status=1
+          exit "$status"
 
       - name: Run test suite
         id: tests

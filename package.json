@@ -44,6 +44,8 @@
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
     "test:watch": "vitest",
+    "lint": "oxlint --deny-warnings src tests",
+    "typecheck:tests": "tsc -p tsconfig.tests.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "npm run typecheck && npm run test && npm run build",
     "start:server": "node dist/server.js",
@@ -70,6 +72,7 @@
     "@types/node": "^20.16.0",
     "@vitest/coverage-v8": "4.1.12",
     "fast-check": "^4.11.0",
+    "oxlint": "1.100.0",
     "typescript": "^5.6.0",
     "vitest": "^4.1.12"
   },

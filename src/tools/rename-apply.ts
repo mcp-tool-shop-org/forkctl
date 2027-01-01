@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { ForkctlError } from "../lib/errors.js";
 import { fail, safe } from "../lib/result.js";
 import { buildLogger } from "../lib/logger.js";
-import { buildRenamePlan } from "../lib/rename/plan.js";
+import { hashPlanInput } from "../lib/rename/plan.js";
 import { runIdentityPass } from "../lib/rename/identity/index.js";
 import { runSymbolsPass } from "../lib/rename/symbols.js";
 import { runDeepTsPass } from "../lib/rename/deep-ts.js";
@@ -32,7 +32,7 @@ async function exists(p: string): Promise<boolean> {
 export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput> = {
   name: "forkctl_rename_apply",
   description:
-    "Apply a rename plan to the target repo. Takes a snapshot first (git stash or file tree), then executes layers A→B→C→D→E in order, and writes a receipt. Rollback available via forkctl_rename_rollback.",
+    "Apply a rename plan to the target repo. Takes a snapshot first (git stash or file tree), then executes layers A→B→C→D→E in order, and writes a receipt. Verification and package manager commands require explicit opt-in for trusted checkouts. Rollback available via forkctl_rename_rollback.",
   inputSchema: RenameApplyInputSchema,
   // Not read-only: spawns git (snapshot/stash), rewrites source files in place
   // across layers, may regenerate lockfiles, and writes a receipt. Rewriting and
@@ -58,31 +58,34 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
         }),
       );
     }
-    await gcSnapshots(repoRoot).catch(() => undefined);
 
     return safe(async (): Promise<RenameApplyOutput> => {
       const startedAt = new Date().toISOString();
       const rawPlan = JSON.parse(await fs.readFile(planAbs, "utf8")) as unknown;
-      const plan = RenamePlanSchema.parse(rawPlan);
-
-      const warnings: RenameWarning[] = [];
-
-      // Rebuild a fresh plan, compare fingerprint — stale detection.
-      const rebuilt = await buildRenamePlan({
+      const parsed = RenamePlanSchema.safeParse(rawPlan);
+      if (!parsed.success || !parsed.data.options) {
+        throw new ForkctlError("RENAME_PLAN_STALE", "Missing or invalid rename plan options", {
+          hint: "Run forkctl rename plan again and review its diff before applying.",
+        });
+      }
+      const plan = parsed.data;
+      const options = parsed.data.options;
+      const fingerprint = hashPlanInput({
         repoRoot,
         from: plan.from,
         to: plan.to,
         layers: plan.selectedLayers,
-        exclude: [], // excludes are captured inside the plan; we don't re-persist here
         lockfileStrategy: plan.lockfileStrategy,
-        preserveComments: false,
+        ...options,
       });
-      if (rebuilt.plan.fingerprint !== plan.fingerprint) {
-        warnings.push({
-          code: "RENAME_PLAN_STALE",
-          message: "Plan fingerprint differs from current repo state; applying anyway against stored plan intent.",
+      if (path.resolve(plan.path) !== repoRoot || fingerprint !== plan.fingerprint) {
+        throw new ForkctlError("RENAME_PLAN_STALE", "Rename options or repository path changed", {
+          hint: "Regenerate the plan in the target repository before applying.",
         });
       }
+
+      const warnings: RenameWarning[] = [];
+      await gcSnapshots(repoRoot).catch(() => undefined);
 
       // Snapshot.
       logger.info("apply-start", { from: plan.from, to: plan.to, path: repoRoot });
@@ -97,7 +100,7 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
       }
 
       const variants = buildVariantSet(plan.from, plan.to);
-      const walked = await walkRepo(repoRoot, { exclude: [] });
+      const walked = await walkRepo(repoRoot, { exclude: options.exclude });
       const langMan = buildLanguageManifest(walked);
 
       const perLayer: RenameReceipt["perLayer"] = {};
@@ -107,6 +110,8 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
       if (plan.selectedLayers.includes("identity")) {
         logger.info("per-layer-start", { layer: "identity" });
         const r = await runIdentityPass({
+          allowed: new Set(walked.map(file => file.rel)),
+          protectCode: options.preserveComments || options.stringsMode !== "all",
           repoRoot,
           from: plan.from,
           to: plan.to,
@@ -125,7 +130,8 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
           repoRoot,
           variants,
           apply: true,
-          preserveComments: false,
+          preserveComments: options.preserveComments,
+          stringsMode: options.stringsMode,
           files: walked,
           byLanguage: langMan.byLanguage,
         });
@@ -138,16 +144,12 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
         logger.info("per-layer-complete", { layer: "symbols", files: r.filesChanged.size });
       }
 
-      // Pass C — deep-ts. Runs after symbols, before textual. Auto-enabled
-      // when tsconfig.json + ts-morph resolve; skipped otherwise. Failure
-      // never blocks the overall rename — degrades to a warning.
-      // Plan layer set may or may not list "deep-ts" — we also run when the
-      // plan's stored layers.deepTs was populated (plan-time auto-enable).
-      const planHasDeepTs = plan.layers.deepTs !== undefined;
-      const layersWantDeepTs = plan.selectedLayers.includes("deep-ts");
-      if (planHasDeepTs || layersWantDeepTs) {
+      // Never add a deep pass that was absent at review time.
+      if (options.deepTs !== false && plan.layers.deepTs !== undefined) {
         logger.info("per-layer-start", { layer: "deep-ts" });
         const r = await runDeepTsPass({
+          files: walked,
+          deepTs: options.deepTs,
           repoRoot,
           variants,
           apply: true,
@@ -174,7 +176,7 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
           apply: true,
           files: walked,
           skipFiles: identityFiles,
-          preserveHistory: true,
+          preserveHistory: options.preserveHistory,
         });
         perLayer.textual = r.filesChanged.size;
         layersApplied.push("textual");
@@ -184,14 +186,21 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
 
       if (plan.selectedLayers.includes("post")) {
         logger.info("per-layer-start", { layer: "post" });
+        if (plan.lockfileStrategy === "regenerate" && !input.regenerateLockfiles) {
+          warnings.push({
+            code: "RENAME_LOCKFILE_SKIPPED",
+            message: "Package managers skipped. Regenerate lockfiles manually in a trusted checkout.",
+          });
+        }
         const r = await runPostPass({
           repoRoot,
           variants,
           from: plan.from,
           to: plan.to,
           apply: true,
-          lockfileStrategy: plan.lockfileStrategy,
-          runVerify: input.verify,
+          lockfileStrategy: input.regenerateLockfiles ? plan.lockfileStrategy : "skip",
+          runVerify: input.verify === true,
+          exclude: options.exclude,
           files: walked,
         });
         const postEntry: NonNullable<RenameReceipt["perLayer"]["post"]> = {

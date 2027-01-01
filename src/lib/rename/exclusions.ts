@@ -24,6 +24,11 @@ export const ALWAYS_EXCLUDED_DIRS: readonly string[] = [
   ".forkctl",
 ];
 
+/** Lockfiles may only be updated by an explicitly requested package manager. */
+export function isLockfile(rel: string): boolean {
+  return /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|uv\.lock)$/.test(rel);
+}
+
 export const BINARY_EXTENSIONS: readonly string[] = [
   ".png",
   ".jpg",

@@ -89,6 +89,7 @@ async function processTextFiles(
   const out: IdentityEditorResult[] = [];
   for (const abs of files) {
     const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");
+    if (ctx.allowed && !ctx.allowed.has(rel)) continue;
     let raw: string;
     try {
       raw = await fs.readFile(abs, "utf8");
@@ -118,6 +119,7 @@ export const composerJsonEditor: IdentityEditor = {
     const out: IdentityEditorResult[] = [];
     for (const abs of files) {
       const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");
+      if (ctx.allowed && !ctx.allowed.has(rel)) continue;
       let raw: string;
       try {
         raw = await fs.readFile(abs, "utf8");
@@ -172,6 +174,7 @@ export const pomXmlEditor: IdentityEditor = {
     const out: IdentityEditorResult[] = [];
     for (const abs of files) {
       const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");
+      if (ctx.allowed && !ctx.allowed.has(rel)) continue;
       let raw: string;
       try {
         raw = await fs.readFile(abs, "utf8");
@@ -233,6 +236,7 @@ export const licenseEditor: IdentityEditor = {
     // mangling the body of unfamiliar license texts.
     for (const abs of files) {
       const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");
+      if (ctx.allowed && !ctx.allowed.has(rel)) continue;
       let raw: string;
       try {
         raw = await fs.readFile(abs, "utf8");
@@ -272,6 +276,9 @@ export const githubWorkflowsEditor: IdentityEditor = {
 export const astroConfigEditor: IdentityEditor = {
   kind: "astro.config",
   async run(ctx) {
+    // Leave code to the syntax-aware pass when blanket replacement would
+    // bypass the user's comment or string policy.
+    if (ctx.protectCode) return [];
     const files = await findByGlob(ctx.repoRoot, (rel) => /(^|\/)astro\.config\.(mjs|js|ts|cjs)$/.test(rel));
     return processTextFiles(ctx, files, "astro.config:identity");
   },

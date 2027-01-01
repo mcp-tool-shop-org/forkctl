@@ -197,7 +197,7 @@ CLI: `forkctl audit-log [--tool <name>] [--operation-id <id>] [--ok <true|false>
 
 ## Rename *(new in v1.1.0)*
 
-The rename layer works on a *local working tree* rather than through the GitHub API. It performs an AST-aware coherent rename across identity files, code symbols, non-code textual surfaces, and a post-pass that regenerates lockfiles and emits an asset-regeneration manifest. See [Rename](./rename/) for a walkthrough.
+The rename layer works on a *local working tree* rather than through the GitHub API. It performs an AST-aware coherent rename across identity files, code symbols, non-code textual surfaces, and a post-pass that optionally regenerates lockfiles and emits an asset-regeneration manifest. See [Rename](./rename/) for a walkthrough.
 
 ### `forkctl_rename_plan`
 
@@ -210,7 +210,7 @@ Read-only. Analyse the tree and produce a `RenamePlan` with the intended diff pe
 | `to` | string | Canonical new name (e.g. `splitshift`) |
 | `layers` | `("identity" \| "symbols" \| "deep-ts" \| "textual" \| "post")[]` | Default: all except `deep-ts` (auto when tsconfig resolves) |
 | `exclude` | `string[]` | Glob patterns added to built-in excludes |
-| `lockfileStrategy` | `"regenerate" \| "skip"` | Default `"regenerate"` |
+| `lockfileStrategy` | `"regenerate" \| "skip"` | Default `"skip"` |
 | `deepTs` | boolean | Auto when `tsconfig.json` + `ts-morph` resolvable |
 
 Returns a `RenamePlan` — casing variant map, per-layer dry-run report, warnings (including `STRING_LITERAL_REWRITTEN` and `ENV_REQUIRES_REVIEW`).
@@ -225,13 +225,14 @@ Consumes a `RenamePlan`. Snapshots the tree first, then runs the five passes in 
 |---|---|---|
 | `path` | string | Repo root |
 | `plan` | string | Path to the `.forkctl/rename-plan.json` produced by `plan` |
-| `planHash` | string | Optional — defends against stale plans (fails with `RENAME_PLAN_STALE`) |
+| `regenerateLockfiles` | boolean | Allow package manager commands if the plan requests regeneration. Off by default. |
+| `verify` | boolean | Run verification hooks for a trusted checkout. Off by default. |
 
 CLI: `forkctl rename apply <path> --plan .forkctl/rename-plan.json`
 
 ### `forkctl_rename_rollback`
 
-Restores from the latest snapshot. For git repos, `git reset --hard <pre-rename-HEAD>` + stash pop. For non-git repos, extracts the snapshot tarball.
+Restores from the latest snapshot. For git repos, `git reset --hard <pre-rename-HEAD>` + stash pop. For non-git repos, copies the saved tree over the working directory.
 
 | Field | Type | Notes |
 |---|---|---|

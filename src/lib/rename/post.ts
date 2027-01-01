@@ -9,12 +9,13 @@
  * Idempotent: a second apply on a clean state is a no-op.
  */
 
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { RenameChange, RenameWarning } from "../../schemas/rename.js";
 import type { VariantSet } from "./variants.js";
-import type { WalkedFile } from "./walk.js";
-import { isAssetNeedingRegen } from "./exclusions.js";
+import { matchAnyGlob, type WalkedFile } from "./walk.js";
+import { isAssetNeedingRegen, isLockfile } from "./exclusions.js";
 import { runCommand as run } from "./run-command.js";
 
 export interface PostPassOptions {
@@ -26,6 +27,7 @@ export interface PostPassOptions {
   lockfileStrategy: "regenerate" | "skip";
   runVerify: boolean;
   files: readonly WalkedFile[];
+  exclude?: readonly string[];
 }
 
 export interface PostPassResult {
@@ -42,12 +44,12 @@ export interface PostPassResult {
 
 /** Known lockfiles and their regen command. */
 const LOCKFILES: { file: string; install: { cmd: string; args: string[] } }[] = [
-  { file: "package-lock.json", install: { cmd: "npm", args: ["install"] } },
-  { file: "pnpm-lock.yaml", install: { cmd: "pnpm", args: ["install"] } },
-  { file: "yarn.lock", install: { cmd: "yarn", args: ["install"] } },
+  { file: "package-lock.json", install: { cmd: "npm", args: ["install", "--package-lock-only", "--ignore-scripts"] } },
+  { file: "pnpm-lock.yaml", install: { cmd: "pnpm", args: ["install", "--lockfile-only", "--ignore-scripts"] } },
+  { file: "yarn.lock", install: { cmd: "yarn", args: ["install", "--ignore-scripts"] } },
   { file: "Cargo.lock", install: { cmd: "cargo", args: ["generate-lockfile"] } },
   { file: "poetry.lock", install: { cmd: "poetry", args: ["lock", "--no-update"] } },
-  { file: "uv.lock", install: { cmd: "uv", args: ["sync"] } },
+  { file: "uv.lock", install: { cmd: "uv", args: ["lock"] } },
 ];
 
 async function fileExists(abs: string): Promise<boolean> {
@@ -73,37 +75,41 @@ async function runCommand(
  * Detect paths (files + directories) whose name contains any variant of `from`.
  * Returns proposed moves (from → to).
  */
-async function detectPathMoves(
-  repoRoot: string,
-  variants: VariantSet,
-): Promise<{ from: string; to: string }[]> {
-  const moves: { from: string; to: string }[] = [];
-  const ignore = new Set(["node_modules", ".git", "target", "dist", "build", "__pycache__", ".venv", "venv", "coverage", ".forkctl"]);
-  async function recur(dir: string, parts: string[]): Promise<void> {
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (ignore.has(entry.name)) continue;
-      const childParts = [...parts, entry.name];
-      const rel = childParts.join("/");
-      const full = path.join(dir, entry.name);
-      // Check if name contains any variant's `from`
-      const replaced = renamePathSegment(entry.name, variants);
-      if (replaced !== entry.name) {
-        moves.push({ from: rel, to: [...parts, replaced].join("/") });
-        // Don't recurse into renamed dirs — the move itself handles contents.
-        if (entry.isDirectory()) continue;
-      }
-      if (entry.isDirectory()) {
-        await recur(full, childParts);
-      }
+async function detectPathMoves(opts: PostPassOptions): Promise<{ from: string; to: string }[]> {
+  // A directory move would also move excluded children. Only move a whole
+  // directory when all its descendants belong to the walk.
+  const included = new Set(opts.files.map(f => f.rel));
+  const dirs = new Set<string>();
+  for (const file of included) {
+    let dir = path.posix.dirname(file);
+    while (dir !== "." && !dirs.has(dir)) {
+      dirs.add(dir);
+      dir = path.posix.dirname(dir);
     }
   }
-  await recur(repoRoot, []);
+  const moves: { from: string; to: string }[] = [];
+  async function visit(dir: string, parts: string[]): Promise<boolean> {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    let complete = true;
+    for (const entry of entries) {
+      const childParts = [...parts, entry.name];
+      const rel = childParts.join("/");
+      const start = moves.length;
+      const eligible = entry.isDirectory()
+        ? dirs.has(rel) && await visit(path.join(dir, entry.name), childParts)
+        : entry.isFile() && included.has(rel);
+      if (!eligible) {
+        complete = false;
+        continue;
+      }
+      const replaced = renamePathSegment(entry.name, opts.variants);
+      const to = [...parts, replaced].join("/");
+      if (replaced === entry.name || isLockfile(rel) || matchAnyGlob(opts.exclude ?? [], to)) continue;
+      moves.splice(start, moves.length - start, { from: rel, to });
+    }
+    return complete;
+  }
+  await visit(opts.repoRoot, []);
   return moves;
 }
 
@@ -128,41 +134,41 @@ async function isGitRepo(root: string): Promise<boolean> {
 }
 
 async function performMove(root: string, from: string, to: string, gitAvailable: boolean): Promise<{ ok: boolean; error?: string }> {
-  const src = path.join(root, from);
-  const dst = path.join(root, to);
-  // Two-step for case-insensitive FS (Windows/macOS default).
-  if (src.toLowerCase() === dst.toLowerCase()) {
-    const tmp = dst + ".forkctl.tmp";
-    try {
-      if (gitAvailable) {
-        const r1 = await runCommand(root, "git", ["mv", from, path.basename(tmp)]);
-        if (!r1.ok) return { ok: false, error: r1.output };
-        const r2 = await runCommand(root, "git", ["mv", path.basename(tmp), to]);
-        if (!r2.ok) return { ok: false, error: r2.output };
-      } else {
-        await fs.rename(src, tmp);
-        await fs.rename(tmp, dst);
-      }
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
-  }
-  try {
+  const move = async (src: string, dst: string) => {
     if (gitAvailable) {
-      const r = await runCommand(root, "git", ["mv", from, to]);
-      if (!r.ok) {
-        // Fallback: plain rename.
-        await fs.mkdir(path.dirname(dst), { recursive: true });
-        await fs.rename(src, dst);
-      }
+      const r = await runCommand(root, "git", ["mv", "--", src, dst]);
+      if (!r.ok) throw new Error(r.output || "git mv failed");
     } else {
-      await fs.mkdir(path.dirname(dst), { recursive: true });
-      await fs.rename(src, dst);
+      await fs.rename(path.join(root, src), path.join(root, dst));
+    }
+  };
+  try {
+    const caseOnly = from.toLowerCase() === to.toLowerCase();
+    // Enumerate exact names to distinguish a case-insensitive alias from a
+    // distinct destination on case-sensitive filesystems.
+    const siblings = await fs.readdir(path.join(root, path.posix.dirname(from)));
+    if (siblings.includes(path.posix.basename(to)) || (!caseOnly && await fileExists(path.join(root, to)))) {
+      throw new Error(`Destination already exists: ${to}`);
+    }
+    if (!caseOnly) {
+      await move(from, to);
+    } else {
+      const tmp = path.posix.join(path.posix.dirname(from), `.forkctl-${randomUUID()}.tmp`);
+      await move(from, tmp);
+      try {
+        await move(tmp, to);
+      } catch (err) {
+        try {
+          await move(tmp, from);
+        } catch {
+          throw new Error(`Move and recovery failed. Restore ${tmp} to ${from}.`);
+        }
+        throw err;
+      }
     }
     return { ok: true };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
   }
 }
 
@@ -173,13 +179,13 @@ export async function runPostPass(opts: PostPassOptions): Promise<PostPassResult
   // 1) Lockfile detection.
   const lockfilesToRegenerate: string[] = [];
   for (const lf of LOCKFILES) {
-    if (await fileExists(path.join(opts.repoRoot, lf.file))) {
+    if (opts.files.some(file => file.rel === lf.file)) {
       lockfilesToRegenerate.push(lf.file);
     }
   }
 
   // 2) Path moves.
-  const pathsToMove = await detectPathMoves(opts.repoRoot, opts.variants);
+  const pathsToMove = await detectPathMoves(opts);
 
   // 3) Asset regeneration manifest candidates.
   const assetsToRegen = opts.files.filter((f) => isAssetNeedingRegen(f.rel)).map((f) => f.rel);
@@ -218,19 +224,32 @@ export async function runPostPass(opts: PostPassOptions): Promise<PostPassResult
     for (const lf of LOCKFILES) {
       if (!lockfilesToRegenerate.includes(lf.file)) continue;
       const abs = path.join(opts.repoRoot, lf.file);
+      const backup = `${abs}.forkctl-${randomUUID()}.bak`;
       try {
-        await fs.unlink(abs);
+        // Keep the current lock in place for incremental package managers.
+        await fs.copyFile(abs, backup, fs.constants.COPYFILE_EXCL);
       } catch {
-        warnings.push({ code: "RENAME_LOCKFILE_REGEN_FAILED", message: `could not remove ${lf.file}`, file: lf.file });
+        warnings.push({ code: "RENAME_LOCKFILE_REGEN_FAILED", message: "Could not back up lockfile", file: lf.file });
         continue;
       }
-      const r = await runCommand(opts.repoRoot, lf.install.cmd, lf.install.args, 180_000);
-      if (r.ok) {
-        result.lockfilesRegenerated.push(lf.file);
-        changes.push({ file: lf.file, layer: "post", kind: "lockfile:regenerate", before: "stale", after: "regenerated" });
-      } else {
-        warnings.push({ code: "RENAME_LOCKFILE_REGEN_FAILED", message: r.output || `${lf.install.cmd} failed`, file: lf.file });
+      try {
+        const r = await runCommand(opts.repoRoot, lf.install.cmd, lf.install.args, 180_000);
+        if (!r.ok || !(await fs.lstat(abs)).isFile()) throw new Error(r.output || `${lf.install.cmd} failed`);
+      } catch (err) {
+        let message = (err as Error).message;
+        try {
+          await fs.rename(backup, abs);
+        } catch {
+          message += `. Restore the original from ${path.basename(backup)}.`;
+        }
+        warnings.push({ code: "RENAME_LOCKFILE_REGEN_FAILED", message, file: lf.file });
+        continue;
       }
+      await fs.unlink(backup).catch(() => {
+        warnings.push({ code: "RENAME_BACKUP_RETAINED", message: "Remove the temporary backup", file: path.basename(backup) });
+      });
+      result.lockfilesRegenerated.push(lf.file);
+      changes.push({ file: lf.file, layer: "post", kind: "lockfile:regenerate", before: "stale", after: "regenerated" });
     }
   }
 

@@ -9,8 +9,8 @@ forkctl is one TypeScript package that exposes the same twenty-two tools through
 
 ## High-level shape
 
-```
-┌──────────────────┐   ┌──────────────────┐
+<figure>
+<pre aria-hidden="true"><code>┌──────────────────┐   ┌──────────────────┐
 │   MCP server     │   │       CLI        │
 │   (stdio)        │   │  (commander)     │
 └────────┬─────────┘   └─────────┬────────┘
@@ -34,8 +34,9 @@ forkctl is one TypeScript package that exposes the same twenty-two tools through
    │  Octokit │         │  SQLite      │
    │  (GitHub)│         │  (state +    │
    │          │         │   audit log) │
-   └──────────┘         └──────────────┘
-```
+   └──────────┘         └──────────────┘</code></pre>
+<figcaption>High-level architecture: both the stdio MCP server and the commander CLI enter <code>dispatch(tool, input, ctx)</code>, which Zod-validates input, invokes one of the 22 registered <code>ToolDescriptor</code> handlers across seven layers sharing <code>ToolCtx</code>, records an audit entry, and returns a <code>ToolResult</code> backed by Octokit (GitHub API) and SQLite (local state and audit log).</figcaption>
+</figure>
 
 ## Seven layers
 
@@ -76,10 +77,10 @@ Handlers themselves never touch audit and never throw to dispatch — they alway
 
 Fork creation can take **up to 5 minutes** per GitHub's docs. Template generation is faster but still asynchronous. forkctl models this honestly:
 
-```
-create_fork
+<figure>
+<pre aria-hidden="true"><code>create_fork
   └─ resolveForkPolicy (preflight)
-  └─ Operations.create({ kind: 'create_fork', source, destination })  ──> 'pending'
+  └─ Operations.create({ kind: 'create_fork', source, destination })  ──&gt; 'pending'
   └─ POST /repos/{o}/{r}/forks
   └─ return { operationId, status: 'pending', destination, ... }
 
@@ -89,8 +90,9 @@ check_operation(operationId)
   └─ try repos.get(destination)
        ├─ 200 → Operations.succeed(id, repoMeta)
        ├─ 404 → leave 'pending' (still propagating)
-       └─ other → Operations.fail(id, error)
-```
+       └─ other → Operations.fail(id, error)</code></pre>
+<figcaption>Async operation lifecycle: <code>create_fork</code> runs <code>resolveForkPolicy</code>, inserts a <code>pending</code> row via <code>Operations.create</code>, posts to <code>/repos/{o}/{r}/forks</code>, and returns the <code>operationId</code>; <code>check_operation</code> polls <code>repos.get(destination)</code>, marking HTTP 200 as succeeded, keeping HTTP 404 pending, and marking other errors failed.</figcaption>
+</figure>
 
 The `Operations` class lives in `src/lib/operations.ts` and is the single owner of the `operations` SQLite table.
 

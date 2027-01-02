@@ -1,4 +1,5 @@
 import type { RenameChange } from "../../../schemas/rename.js";
+import { walkRepo } from "../walk.js";
 import { cargoTomlEditor, pyprojectTomlEditor } from "./toml-based.js";
 import { goModEditor } from "./go-mod.js";
 import { packageJsonEditor } from "./package-json.js";
@@ -40,11 +41,14 @@ export interface IdentityPassResult {
  * Run the identity pass end-to-end. In dry-run mode, no writes occur.
  */
 export async function runIdentityPass(ctx: IdentityEditorContext): Promise<IdentityPassResult> {
+  const effectiveCtx: IdentityEditorContext = ctx.allowed
+    ? ctx
+    : { ...ctx, allowed: new Set((await walkRepo(ctx.repoRoot)).map((f) => f.rel)) };
   const allChanges: RenameChange[] = [];
   const files = new Set<string>();
   for (const editor of IDENTITY_EDITORS) {
     try {
-      const results = await editor.run(ctx);
+      const results = await editor.run(effectiveCtx);
       for (const r of results) {
         if (r.fileRel) files.add(r.fileRel);
         for (const c of r.changes) allChanges.push(c);

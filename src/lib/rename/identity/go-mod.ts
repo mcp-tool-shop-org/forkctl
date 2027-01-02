@@ -1,40 +1,22 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { RenameChange } from "../../../schemas/rename.js";
+import { findIdentityFiles, matchesFilename } from "./files.js";
 import type { IdentityEditor, IdentityEditorContext, IdentityEditorResult } from "./types.js";
-
-/** Rewrite the `module` line in every `go.mod` file. */
-async function findFile(root: string, name: string): Promise<string[]> {
-  const results: string[] = [];
-  const ignore = new Set(["node_modules", ".git", "vendor", "dist", "build", ".forkctl"]);
-  async function recur(dir: string): Promise<void> {
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (ignore.has(entry.name)) continue;
-        await recur(path.join(dir, entry.name));
-      } else if (entry.isFile() && entry.name === name) {
-        results.push(path.join(dir, entry.name));
-      }
-    }
-  }
-  await recur(root);
-  return results;
-}
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const isGoMod = matchesFilename("go.mod");
+
 export const goModEditor: IdentityEditor = {
   kind: "go.mod",
   async run(ctx: IdentityEditorContext): Promise<IdentityEditorResult[]> {
-    const files = await findFile(ctx.repoRoot, "go.mod");
+    const files = await findIdentityFiles(
+      ctx,
+      (rel) => isGoMod(rel) && !/(^|\/)vendor\//.test(rel),
+    );
     const out: IdentityEditorResult[] = [];
     const re = new RegExp(`^(module\\s+)(.*?${escapeRegex(ctx.from)}.*?)$`, "m");
     for (const abs of files) {

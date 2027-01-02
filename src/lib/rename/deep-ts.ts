@@ -29,7 +29,7 @@ import type { RenameChange, RenameWarning } from "../../schemas/rename.js";
 import { walkRepo, type WalkedFile } from "./walk.js";
 import type { Logger } from "../logger.js";
 import type { VariantSet } from "./variants.js";
-import { rewriteIdentifierVariants } from "./variants.js";
+import { buildIdentifierRewriter } from "./variants.js";
 
 // ts-morph is a heavy dep; import defensively so missing-module is graceful.
 type TsMorph = typeof import("ts-morph");
@@ -80,6 +80,7 @@ export interface DeepTsPassResult {
 function lookupVariantFromName(
   name: string,
   variants: VariantSet,
+  rewriteIdentifier: (name: string) => string | null,
 ): { from: string; to: string } | undefined {
   // Whole-word match (fast path, preserves the original semantic).
   for (const v of Object.values(variants)) {
@@ -87,11 +88,45 @@ function lookupVariantFromName(
     if (v.from === name) return { from: v.from, to: v.to };
   }
   // Compound identifier — case-aware word-boundary rewrite.
-  const rewritten = rewriteIdentifierVariants(name, variants);
+  const rewritten = rewriteIdentifier(name);
   if (rewritten !== null && rewritten !== name) {
     return { from: name, to: rewritten };
   }
   return undefined;
+}
+
+const TS_FILE_RE = /\.[cm]?tsx?$/i;
+
+/**
+ * Fast text pre-scan over walked TS files: if no enabled variant substring
+ * appears in any walked TS file, no declaration can match, so loading ts-morph
+ * and parsing tsconfig files can be skipped entirely.
+ */
+async function anyTsFileMentionsVariant(
+  walked: readonly WalkedFile[],
+  variants: VariantSet,
+): Promise<boolean> {
+  const froms = Array.from(
+    new Set(
+      Object.values(variants)
+        .filter((v) => v.enabled && v.from.length > 0)
+        .map((v) => v.from),
+    ),
+  );
+  if (froms.length === 0) return false;
+  for (const f of walked) {
+    if (!TS_FILE_RE.test(f.rel)) continue;
+    let content: string;
+    try {
+      content = await fs.readFile(f.abs, "utf8");
+    } catch {
+      continue;
+    }
+    for (const token of froms) {
+      if (content.includes(token)) return true;
+    }
+  }
+  return false;
 }
 
 async function tsconfigExists(repoRoot: string): Promise<string | undefined> {
@@ -133,6 +168,15 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
     return result;
   }
 
+  // Fast path: if no walked TS file mentions any enabled variant string, skip
+  // importing ts-morph and resolving tsconfig/dependencies altogether.
+  const walked = opts.files ?? await walkRepo(opts.repoRoot);
+  if (!(await anyTsFileMentionsVariant(walked, opts.variants))) {
+    opts.logger?.info("deep-ts-empty", { message: "no matching variant in walked TypeScript files" });
+    result.ran = true;
+    return result;
+  }
+
   // ts-morph resolvable?
   const mod = await getTsMorph();
   if (!mod) {
@@ -150,14 +194,14 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
     const { Project } = mod;
     const project = new Project({
       tsConfigFilePath: tsconfigPath,
-      // We don't care about emit diagnostics — this is a rename tool.
+      // Defer external/transitive dependency resolution until at least one
+      // declaration actually matches a rename variant.
       skipAddingFilesFromTsConfig: false,
-      skipFileDependencyResolution: false,
+      skipFileDependencyResolution: true,
       skipLoadingLibFiles: true,
     });
 
     const root = await fs.realpath(opts.repoRoot);
-    const walked = opts.files ?? await walkRepo(opts.repoRoot);
     const allowed = new Set(walked.map(f => path.resolve(f.abs)));
     const inScope = async (file: string): Promise<boolean> => {
       if (!allowed.has(path.resolve(file))) return false;
@@ -178,12 +222,16 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
       return result;
     }
 
+    const rewriteIdentifier = buildIdentifierRewriter(opts.variants);
+    let depsResolved = false;
+
     // Find renameable declarations whose name matches any variant. We walk each
     // source file and collect named declarations: classes, interfaces, type
     // aliases, enums, functions, variables, and export specifiers.
     //
-    // For each match, call `.rename(newName)` — ts-morph propagates across the
-    // project's symbol graph (call sites, re-exports, imports, barrels).
+    // For each match, lazily resolve project dependencies once and call
+    // `.rename(newName)` — ts-morph propagates across the project's symbol
+    // graph (call sites, re-exports, imports, barrels).
     //
     // We process one name at a time and re-scan after each rename, because
     // rename can change identifiers that our previous scan listed.
@@ -204,56 +252,69 @@ export async function runDeepTsPass(opts: DeepTsPassOptions): Promise<DeepTsPass
         for (const decl of sf.getClasses()) {
           const name = decl.getName();
           if (!name) continue;
-          const hit = lookupVariantFromName(name, opts.variants);
+          const hit = lookupVariantFromName(name, opts.variants, rewriteIdentifier);
           if (hit) candidates.push({ node: decl, name, newName: hit.to, kind: "class" });
           // Class methods and properties — catches `makeForkableTool` method
           // definitions and `ForkableError` nested-class members.
           for (const method of decl.getMethods()) {
             const mName = method.getName();
-            const mHit = lookupVariantFromName(mName, opts.variants);
+            const mHit = lookupVariantFromName(mName, opts.variants, rewriteIdentifier);
             if (mHit) candidates.push({ node: method, name: mName, newName: mHit.to, kind: "method" });
           }
           for (const prop of decl.getProperties()) {
             const pName = prop.getName();
-            const pHit = lookupVariantFromName(pName, opts.variants);
+            const pHit = lookupVariantFromName(pName, opts.variants, rewriteIdentifier);
             if (pHit) candidates.push({ node: prop, name: pName, newName: pHit.to, kind: "property" });
           }
         }
         for (const decl of sf.getInterfaces()) {
           const name = decl.getName();
-          const hit = lookupVariantFromName(name, opts.variants);
+          const hit = lookupVariantFromName(name, opts.variants, rewriteIdentifier);
           if (hit) candidates.push({ node: decl, name, newName: hit.to, kind: "interface" });
         }
         for (const decl of sf.getTypeAliases()) {
           const name = decl.getName();
-          const hit = lookupVariantFromName(name, opts.variants);
+          const hit = lookupVariantFromName(name, opts.variants, rewriteIdentifier);
           if (hit) candidates.push({ node: decl, name, newName: hit.to, kind: "type-alias" });
         }
         for (const decl of sf.getEnums()) {
           const name = decl.getName();
-          const hit = lookupVariantFromName(name, opts.variants);
+          const hit = lookupVariantFromName(name, opts.variants, rewriteIdentifier);
           if (hit) candidates.push({ node: decl, name, newName: hit.to, kind: "enum" });
           // Enum members — catches `ForkableErrorCode.MAKE_FORKABLE_BRANCH_EXISTS`
           // members by treating the prefix as case-boundary-matching.
           for (const member of decl.getMembers()) {
             const memName = member.getName();
-            const memHit = lookupVariantFromName(memName, opts.variants);
+            const memHit = lookupVariantFromName(memName, opts.variants, rewriteIdentifier);
             if (memHit) candidates.push({ node: member, name: memName, newName: memHit.to, kind: "enum-member" });
           }
         }
         for (const decl of sf.getFunctions()) {
           const name = decl.getName();
           if (!name) continue;
-          const hit = lookupVariantFromName(name, opts.variants);
+          const hit = lookupVariantFromName(name, opts.variants, rewriteIdentifier);
           if (hit) candidates.push({ node: decl, name, newName: hit.to, kind: "function" });
         }
         for (const decl of sf.getVariableDeclarations()) {
           const name = decl.getName();
-          const hit = lookupVariantFromName(name, opts.variants);
+          const hit = lookupVariantFromName(name, opts.variants, rewriteIdentifier);
           if (hit) candidates.push({ node: decl, name, newName: hit.to, kind: "variable" });
         }
 
         if (candidates.length === 0) continue;
+
+        // Lazily resolve project dependencies only now that we have a real
+        // declaration to rename, capturing originals for any newly added in-scope files.
+        if (!depsResolved) {
+          project.resolveSourceFileDependencies();
+          for (const depSf of project.getSourceFiles()) {
+            const depPath = depSf.getFilePath();
+            if (!originals.has(depPath) && await inScope(depPath)) {
+              originals.set(depPath, depSf.getFullText());
+            }
+          }
+          depsResolved = true;
+        }
 
         // Pick the first candidate and rename it; break out of the file loop
         // so the next outer iteration re-scans (rename may invalidate other

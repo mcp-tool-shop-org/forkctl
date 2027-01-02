@@ -8,7 +8,7 @@
   ],
   "breaks": [
     {
-      "doors": 4,
+      "doors": 5,
       "importedBy": [],
       "importedByTests": [
         "tests"
@@ -16,46 +16,120 @@
       "kind": "part",
       "name": "src",
       "partLabel": "src"
+    },
+    {
+      "doors": 2,
+      "importedBy": [],
+      "importedByTests": [],
+      "kind": "part",
+      "name": "tests",
+      "partLabel": "tests"
     }
   ],
   "changes": {
     "fileCounts": {
-      "added": 0,
+      "added": 14,
       "assigned": 0,
-      "changed": 3,
+      "changed": 95,
       "moved": 0,
-      "parts": 3,
+      "parts": 5,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
+        "kind": "door",
+        "sentence": "CI's push trigger now also names `tsconfig.tests.json`.",
+        "subjects": [
+          ".github/workflows/ci.yml"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "CI now also runs tests/annotations.test.ts, tests/entrypoints.test.ts and tests/fuzz.test.ts.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "tests/annotations.test.ts",
+          "tests/entrypoints.test.ts",
+          "tests/fuzz.test.ts"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "CI now also checks tests/ and vitest.config.ts.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "tests/",
+          "vitest.config.ts"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "And 7 more changes to doors.",
+        "subjects": []
+      },
+      {
+        "kind": "landing",
+        "sentence": "CHANGELOG.md is now also read by .github/workflows/release.yml.",
+        "subjects": [
+          "CHANGELOG.md",
+          ".github/workflows/release.yml"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "CONTRIBUTING.md is now read by tests/assess.test.ts, tests/make-forkable.test.ts and tests/snapshot.test.ts.",
+        "subjects": [
+          "CONTRIBUTING.md",
+          "tests/assess.test.ts",
+          "tests/make-forkable.test.ts",
+          "tests/snapshot.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "README.md is now also read by tests/fuzz.test.ts and tests/rename/perf-regression.test.ts.",
+        "subjects": [
+          "README.md",
+          "tests/fuzz.test.ts",
+          "tests/rename/perf-regression.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 5 more new writers and readers of places.",
+        "subjects": []
+      },
+      {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-11-11; 3 files changed content.",
+        "sentence": "14 files added and 95 changed content, across 5 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "64604215255da1edaa888aeee1bd7cc370ec74d7",
-      "generatedAt": "2026-11-11T22:17:30.376Z"
+      "commit": "d0228e4496ca540c4de52ec6e0fa6887d7db41a2",
+      "generatedAt": "2026-12-05T18:16:26.152Z"
     },
-    "unchanged": true
+    "unchanged": false
   },
   "changesTogether": [],
   "changesTogetherNote": [
-    "Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits."
+    "Window: 180 days; a pair counts from 3 shared commits, since 0 source files reach 10 revisions; the floor rises to 10 when 25 do."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "d0228e4496ca540c4de52ec6e0fa6887d7db41a2",
+  "commit": "d51562314cbb83a69e502fc9dff6d673e83418f8",
   "defaultBranch": "main",
-  "derived": "7 parts, mostly TypeScript (133 files), CSS (2), Astro (1) and JavaScript (1). Work enters through 6 doors; the busiest is CI, which reaches 2 parts. It publishes to npm. It deploys a site to GitHub Pages. People run forkctl and forkctl-mcp. People import @mcptoolshop/forkctl.",
+  "derived": "7 parts, mostly TypeScript (141 files), Astro (2), CSS (2) and JavaScript (2). Work enters through 7 doors; the busiest is CI, which reaches 3 parts. It publishes to npm. It deploys a site to GitHub Pages. People run forkctl and forkctl-mcp. People import @mcptoolshop/forkctl.",
   "doors": [
     {
       "builds": [
         "src/"
       ],
-      "checks": [],
-      "checksCount": 0,
+      "checks": [
+        "tests/",
+        "vitest.config.ts"
+      ],
+      "checksCount": 2,
       "checksMore": 0,
       "file": ".github/workflows/ci.yml",
       "id": ".github/workflows/ci.yml",
@@ -64,17 +138,23 @@
       "pushes": false,
       "reach": [
         {
+          "boundary": "root",
+          "depth": 0,
+          "files": 1
+        },
+        {
           "boundary": "src",
           "depth": 0,
-          "files": 68
+          "files": 70
         },
         {
           "boundary": "tests",
           "depth": 0,
-          "files": 62
+          "files": 67
         }
       ],
       "runs": [
+        "tests/annotations.test.ts",
         "tests/assess.test.ts",
         "tests/audit.test.ts",
         "tests/backend-hardening.test.ts",
@@ -90,9 +170,11 @@
         "tests/dispatch.test.ts",
         "tests/drift.test.ts",
         "tests/emit-handoff.test.ts",
+        "tests/entrypoints.test.ts",
         "tests/errors.test.ts",
         "tests/fleet-health.test.ts",
         "tests/fleet-octokit-dispatch.test.ts",
+        "tests/fuzz.test.ts",
         "tests/github.test.ts",
         "tests/json-schema.test.ts",
         "tests/list-forks.test.ts",
@@ -118,15 +200,98 @@
         "tests/state.test.ts",
         "tests/sync.test.ts"
       ],
-      "runsCount": 42,
-      "runsMore": 49,
+      "runsCount": 45,
+      "runsMore": 54,
       "sends": [
         "uploads coverage to Codecov"
       ],
       "stages": [],
       "triggers": [
         "on a pull request",
-        "on a push to main touching 12 paths",
+        "on a push to main touching 13 paths",
+        "or by hand"
+      ]
+    },
+    {
+      "builds": [
+        "src/"
+      ],
+      "checks": [],
+      "checksCount": 0,
+      "checksMore": 0,
+      "file": ".github/workflows/release.yml",
+      "id": ".github/workflows/release.yml",
+      "landings": [],
+      "name": "Release",
+      "pushes": false,
+      "reach": [
+        {
+          "boundary": "src",
+          "depth": 0,
+          "files": 70
+        },
+        {
+          "boundary": "tests",
+          "depth": 0,
+          "files": 67
+        }
+      ],
+      "runs": [
+        "tests/annotations.test.ts",
+        "tests/assess.test.ts",
+        "tests/audit.test.ts",
+        "tests/backend-hardening.test.ts",
+        "tests/batch-sync.test.ts",
+        "tests/bootstrap.test.ts",
+        "tests/check-operation.test.ts",
+        "tests/choose-path.test.ts",
+        "tests/configure-upstream.test.ts",
+        "tests/create-fork.test.ts",
+        "tests/create-from-template.test.ts",
+        "tests/diagnose-divergence.test.ts",
+        "tests/dispatch-error-operation-id.test.ts",
+        "tests/dispatch.test.ts",
+        "tests/drift.test.ts",
+        "tests/emit-handoff.test.ts",
+        "tests/entrypoints.test.ts",
+        "tests/errors.test.ts",
+        "tests/fleet-health.test.ts",
+        "tests/fleet-octokit-dispatch.test.ts",
+        "tests/fuzz.test.ts",
+        "tests/github.test.ts",
+        "tests/json-schema.test.ts",
+        "tests/list-forks.test.ts",
+        "tests/logger.test.ts",
+        "tests/make-forkable.test.ts",
+        "tests/migration-runner.test.ts",
+        "tests/network-errors.test.ts",
+        "tests/operations.test.ts",
+        "tests/parse-repo-ref.test.ts",
+        "tests/policy.test.ts",
+        "tests/preflight-policy.test.ts",
+        "tests/profiles.test.ts",
+        "tests/propose-sync-pr.test.ts",
+        "tests/rate-limit.test.ts",
+        "tests/readiness.test.ts",
+        "tests/receipt.test.ts",
+        "tests/registry.test.ts",
+        "tests/rename/",
+        "tests/run-command.test.ts",
+        "tests/scan-drift.test.ts",
+        "tests/schemas.test.ts",
+        "tests/snapshot.test.ts",
+        "tests/state.test.ts",
+        "tests/sync.test.ts"
+      ],
+      "runsCount": 45,
+      "runsMore": 54,
+      "sends": [
+        "uploads dist-tarballs/* and files named at run time to the release",
+        "publishes to npm and creates a GitHub release (on a run by hand, only with dry_run false)"
+      ],
+      "stages": [],
+      "triggers": [
+        "when a tag matching `v*` is pushed",
         "or by hand"
       ]
     },
@@ -143,20 +308,22 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         }
       ],
       "runs": [
+        "site/check-site.mjs",
         "site/astro.config.mjs",
         "site/src/"
       ],
-      "runsCount": 2,
+      "runsCount": 3,
       "runsMore": 0,
       "sends": [
-        "deploys the site"
+        "deploys the site on a push to main or by hand"
       ],
       "stages": [],
       "triggers": [
+        "on a pull request touching 2 paths",
         "on a push to main touching 2 paths",
         "or by hand"
       ]
@@ -165,21 +332,22 @@
       "checks": [],
       "checksCount": 0,
       "checksMore": 0,
-      "file": ".github/workflows/release.yml",
-      "id": ".github/workflows/release.yml",
+      "file": ".github/workflows/scorecard.yml",
+      "id": ".github/workflows/scorecard.yml",
       "landings": [],
-      "name": "Release",
+      "name": "OpenSSF Scorecard",
       "pushes": false,
       "reach": [],
       "runs": [],
       "runsCount": 0,
       "runsMore": 0,
       "sends": [
-        "publishes to npm"
+        "uploads a SARIF report to code scanning"
       ],
       "stages": [],
       "triggers": [
-        "when a release is published",
+        "on a `branch_protection_rule` event",
+        "on a schedule (`29 5 * * 2`), Tuesday at 05:29 UTC",
         "or by hand"
       ]
     },
@@ -223,7 +391,7 @@
         {
           "boundary": "src",
           "depth": 0,
-          "files": 68
+          "files": 70
         }
       ],
       "runs": [
@@ -251,7 +419,7 @@
         {
           "boundary": "src",
           "depth": 0,
-          "files": 67
+          "files": 69
         }
       ],
       "runs": [
@@ -269,16 +437,22 @@
   "duplicates": [],
   "duplicatesLead": null,
   "duplicatesNote": [],
-  "edges": [],
+  "edges": [
+    {
+      "from": "tests",
+      "fromTests": true,
+      "to": "src"
+    }
+  ],
   "engine": "1.28.0",
   "generated": [],
-  "generatedAt": "2026-12-05T18:16:26.152Z",
+  "generatedAt": "2027-01-02T01:47:31.190Z",
   "limits": [
-    "8 writes and 8 reads use paths built at run time and are not named here.",
-    "26 writes and 22 reads go to a path their caller passes, not to this repository.",
-    "14 reads go to the directory the command is run in (.env.example, .github/, LICENSE and 4 more places), not to this repository.",
+    "8 writes and 9 reads use paths built at run time and are not named here.",
+    "24 writes and 18 reads go to a path their caller passes, not to this repository.",
+    "16 reads go to the directory the command is run in (.env.example, .github/, CONTRIBUTING.md and 5 more places), not to this repository.",
     "1 command is built at run time and not followed.",
-    "Statistics confidence is low: fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions."
+    "Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -312,9 +486,9 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 62,
+  "testFiles": 67,
   "testedBy": {
-    "src": 53
+    "src": 58
   },
   "testedCodeParts": 1,
   "unnamedWrites": 8,

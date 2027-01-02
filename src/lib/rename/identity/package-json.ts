@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { RenameChange } from "../../../schemas/rename.js";
+import { findIdentityFiles, matchesFilename } from "./files.js";
 import type { IdentityEditor, IdentityEditorContext, IdentityEditorResult } from "./types.js";
 
 /**
@@ -32,33 +33,10 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-async function findPackageJsons(root: string): Promise<string[]> {
-  const results: string[] = [];
-  const ignore = new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".astro", "coverage", ".forkctl"]);
-  async function recur(dir: string): Promise<void> {
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (ignore.has(entry.name)) continue;
-        await recur(path.join(dir, entry.name));
-      } else if (entry.isFile() && entry.name === "package.json") {
-        results.push(path.join(dir, entry.name));
-      }
-    }
-  }
-  await recur(root);
-  return results;
-}
-
 export const packageJsonEditor: IdentityEditor = {
   kind: "package.json",
   async run(ctx: IdentityEditorContext): Promise<IdentityEditorResult[]> {
-    const files = await findPackageJsons(ctx.repoRoot);
+    const files = await findIdentityFiles(ctx, matchesFilename("package.json"));
     const out: IdentityEditorResult[] = [];
     for (const abs of files) {
       const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");

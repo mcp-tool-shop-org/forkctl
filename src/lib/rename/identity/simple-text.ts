@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { RenameChange } from "../../../schemas/rename.js";
+import { findIdentityFiles, matchesFilename } from "./files.js";
 import type { IdentityEditor, IdentityEditorContext, IdentityEditorResult } from "./types.js";
 
 /**
@@ -32,53 +33,6 @@ function wbReplace(text: string, from: string, to: string): { output: string; hi
     return `${pre}${to}`;
   });
   return { output, hits };
-}
-
-async function findByName(root: string, name: string): Promise<string[]> {
-  const results: string[] = [];
-  const ignore = new Set(["node_modules", ".git", "target", "dist", "build", "__pycache__", ".venv", "venv", ".forkctl"]);
-  async function recur(dir: string): Promise<void> {
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (ignore.has(entry.name)) continue;
-        await recur(path.join(dir, entry.name));
-      } else if (entry.isFile() && entry.name === name) {
-        results.push(path.join(dir, entry.name));
-      }
-    }
-  }
-  await recur(root);
-  return results;
-}
-
-async function findByGlob(root: string, predicate: (rel: string) => boolean): Promise<string[]> {
-  const results: string[] = [];
-  const ignore = new Set(["node_modules", ".git", "target", "dist", "build", "__pycache__", ".venv", "venv", ".forkctl"]);
-  async function recur(dir: string, parts: string[]): Promise<void> {
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (ignore.has(entry.name)) continue;
-        await recur(path.join(dir, entry.name), [...parts, entry.name]);
-      } else if (entry.isFile()) {
-        const rel = [...parts, entry.name].join("/");
-        if (predicate(rel)) results.push(path.join(dir, entry.name));
-      }
-    }
-  }
-  await recur(root, []);
-  return results;
 }
 
 async function processTextFiles(
@@ -115,7 +69,7 @@ async function processTextFiles(
 export const composerJsonEditor: IdentityEditor = {
   kind: "composer.json",
   async run(ctx) {
-    const files = await findByName(ctx.repoRoot, "composer.json");
+    const files = await findIdentityFiles(ctx, matchesFilename("composer.json"));
     const out: IdentityEditorResult[] = [];
     for (const abs of files) {
       const rel = path.relative(ctx.repoRoot, abs).split(path.sep).join("/");
@@ -168,7 +122,7 @@ export const composerJsonEditor: IdentityEditor = {
 export const pomXmlEditor: IdentityEditor = {
   kind: "pom.xml",
   async run(ctx) {
-    const files = await findByName(ctx.repoRoot, "pom.xml");
+    const files = await findIdentityFiles(ctx, matchesFilename("pom.xml"));
     // pom.xml is XML. For identity-level, the safest move is a bounded text
     // pass on <groupId>, <artifactId>, <name>, and <url> contents.
     const out: IdentityEditorResult[] = [];
@@ -207,12 +161,10 @@ export const pomXmlEditor: IdentityEditor = {
 export const gradleEditor: IdentityEditor = {
   kind: "build.gradle",
   async run(ctx) {
-    const files = [
-      ...(await findByName(ctx.repoRoot, "build.gradle")),
-      ...(await findByName(ctx.repoRoot, "build.gradle.kts")),
-      ...(await findByName(ctx.repoRoot, "settings.gradle")),
-      ...(await findByName(ctx.repoRoot, "settings.gradle.kts")),
-    ];
+    const files = await findIdentityFiles(
+      ctx,
+      (rel) => /(^|\/)(build|settings)\.gradle(\.kts)?$/.test(rel),
+    );
     return processTextFiles(ctx, files, "gradle:identity");
   },
 };
@@ -221,7 +173,7 @@ export const readmeMdEditor: IdentityEditor = {
   kind: "README.md",
   async run(ctx) {
     // README.md + translated variants (README.ja.md, etc.)
-    const files = await findByGlob(ctx.repoRoot, (rel) => /(^|\/)(README|readme)(\.[a-zA-Z-]+)?\.(md|mdx)$/.test(rel));
+    const files = await findIdentityFiles(ctx, (rel) => /(^|\/)(README|readme)(\.[a-zA-Z-]+)?\.(md|mdx)$/.test(rel));
     return processTextFiles(ctx, files, "README.md");
   },
 };
@@ -230,7 +182,7 @@ export const licenseEditor: IdentityEditor = {
   kind: "LICENSE",
   async run(ctx) {
     // LICENSE / LICENSE.md / LICENCE variants.
-    const files = await findByGlob(ctx.repoRoot, (rel) => /(^|\/)(LICEN[SC]E)(\.[a-zA-Z]+)?$/.test(rel));
+    const files = await findIdentityFiles(ctx, (rel) => /(^|\/)(LICEN[SC]E)(\.[a-zA-Z]+)?$/.test(rel));
     const out: IdentityEditorResult[] = [];
     // Only rewrite when the string appears on a "Copyright" line, to avoid
     // mangling the body of unfamiliar license texts.
@@ -268,7 +220,7 @@ export const licenseEditor: IdentityEditor = {
 export const githubWorkflowsEditor: IdentityEditor = {
   kind: ".github/workflows",
   async run(ctx) {
-    const files = await findByGlob(ctx.repoRoot, (rel) => /^\.github\/workflows\/.+\.(yml|yaml)$/.test(rel));
+    const files = await findIdentityFiles(ctx, (rel) => /^\.github\/workflows\/.+\.(yml|yaml)$/.test(rel));
     return processTextFiles(ctx, files, "github-workflow:identity");
   },
 };
@@ -279,7 +231,7 @@ export const astroConfigEditor: IdentityEditor = {
     // Leave code to the syntax-aware pass when blanket replacement would
     // bypass the user's comment or string policy.
     if (ctx.protectCode) return [];
-    const files = await findByGlob(ctx.repoRoot, (rel) => /(^|\/)astro\.config\.(mjs|js|ts|cjs)$/.test(rel));
+    const files = await findIdentityFiles(ctx, (rel) => /(^|\/)astro\.config\.(mjs|js|ts|cjs)$/.test(rel));
     return processTextFiles(ctx, files, "astro.config:identity");
   },
 };

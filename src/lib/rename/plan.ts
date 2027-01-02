@@ -3,7 +3,6 @@
  * `RenamePlan` artifact plus a diff preview.
  */
 
-import { promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import type {
@@ -22,6 +21,7 @@ import { runDeepTsPass } from "./deep-ts.js";
 import { runTextualPass } from "./textual.js";
 import { ALWAYS_EXCLUDED_DIRS } from "./exclusions.js";
 import { runPostPass } from "./post.js";
+import { writeSafeArtifactFile } from "./snapshot.js";
 import { buildVariantSet, type VariantSet } from "./variants.js";
 import { buildLanguageManifest, walkRepo } from "./walk.js";
 
@@ -237,19 +237,29 @@ export async function buildRenamePlan(opts: BuildPlanOptions): Promise<{ plan: R
 }
 
 /**
- * Write plan + diff artifacts to `.forkctl/`. Creates the dir if needed.
+ * Write plan + diff artifacts to `.forkctl/` without following symlinks or
+ * overwriting hardlinked targets (82a0d56d). Records `plan.diffPath` before
+ * serializing `rename-plan.json` so the on-disk plan matches the returned object (86240058).
  */
 export async function writePlanArtifacts(
   repoRoot: string,
   plan: RenamePlan,
   changes: RenameChange[],
 ): Promise<{ planPath: string; diffPath: string }> {
-  const dir = path.join(repoRoot, ".forkctl");
-  await fs.mkdir(dir, { recursive: true });
-  const planPath = path.join(dir, "rename-plan.json");
-  await fs.writeFile(planPath, JSON.stringify(plan, null, 2) + "\n", "utf8");
-  const diffPath = path.join(dir, "rename-plan.diff");
-  await fs.writeFile(diffPath, renderDiff(plan, changes), "utf8");
+  const diffRel = ".forkctl/rename-plan.diff";
+  plan.diffPath = diffRel;
+  const planPath = await writeSafeArtifactFile(
+    repoRoot,
+    [".forkctl"],
+    "rename-plan.json",
+    JSON.stringify(plan, null, 2) + "\n",
+  );
+  const diffPath = await writeSafeArtifactFile(
+    repoRoot,
+    [".forkctl"],
+    "rename-plan.diff",
+    renderDiff(plan, changes),
+  );
   return { planPath, diffPath };
 }
 

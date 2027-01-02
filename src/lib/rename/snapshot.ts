@@ -11,6 +11,7 @@
  */
 
 import { promises as fs } from "node:fs";
+import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { SnapshotIdSchema } from "../../schemas/rename.js";
 import { ForkctlError } from "../errors.js";
@@ -47,6 +48,100 @@ async function checkedEntry(file: string, kind: "file" | "directory"): Promise<b
     throw new ForkctlError("RENAME_SNAPSHOT_FAILED", "Invalid snapshot or restore path type");
   }
   return true;
+}
+
+function isWithinRoot(canonicalRoot: string, candidate: string): boolean {
+  const rel = path.relative(canonicalRoot, candidate);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/**
+ * Ensure a directory under `repoRoot` (e.g. `.forkctl` or `.forkctl/snapshots/<id>`)
+ * exists with zero symlinks anywhere along the path and resolves strictly inside
+ * `repoRoot` (82a0d56d).
+ */
+export async function ensureSafeArtifactDir(
+  repoRoot: string,
+  ...segments: string[]
+): Promise<string> {
+  const canonicalRoot = await fs.realpath(repoRoot);
+  let cur = canonicalRoot;
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === ".." || seg.includes("/") || seg.includes("\\")) {
+      throw new ForkctlError("INVALID_INPUT", `Unsafe artifact path segment: ${seg}`);
+    }
+    cur = path.join(cur, seg);
+    const st = await fs.lstat(cur).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return undefined;
+      throw err;
+    });
+    if (!st) {
+      await fs.mkdir(cur);
+    } else if (st.isSymbolicLink() || !st.isDirectory()) {
+      throw new ForkctlError(
+        "INVALID_INPUT",
+        `Refusing to write through symlink or non-directory artifact path: ${path.relative(canonicalRoot, cur)}`,
+      );
+    }
+    const realCur = await fs.realpath(cur);
+    if (!isWithinRoot(canonicalRoot, realCur)) {
+      throw new ForkctlError(
+        "INVALID_INPUT",
+        `Artifact directory escapes repository root: ${path.relative(canonicalRoot, cur)}`,
+      );
+    }
+  }
+  return cur;
+}
+
+/**
+ * Write a UTF-8 artifact file inside `.forkctl/...` without following symlinks,
+ * overwriting hardlinked targets (nlink > 1), or escaping `repoRoot` (82a0d56d).
+ */
+export async function writeSafeArtifactFile(
+  repoRoot: string,
+  dirSegments: string[],
+  filename: string,
+  content: string,
+): Promise<string> {
+  if (!filename || filename === "." || filename === ".." || filename.includes("/") || filename.includes("\\")) {
+    throw new ForkctlError("INVALID_INPUT", `Unsafe artifact filename: ${filename}`);
+  }
+  const canonicalRoot = await fs.realpath(repoRoot);
+  const safeDir = await ensureSafeArtifactDir(canonicalRoot, ...dirSegments);
+  const target = path.join(safeDir, filename);
+
+  const existing = await fs.lstat(target).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return undefined;
+    throw err;
+  });
+  if (existing && (existing.isSymbolicLink() || !existing.isFile() || existing.nlink !== 1)) {
+    throw new ForkctlError(
+      "INVALID_INPUT",
+      `Refusing to overwrite symlink, hardlink, or non-regular artifact file: ${path.relative(canonicalRoot, target)}`,
+    );
+  }
+
+  const tmp = path.join(safeDir, `.${filename}.${randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(tmp, content, { encoding: "utf8", flag: "wx" });
+    const recheck = await fs.lstat(target).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return undefined;
+      throw err;
+    });
+    if (recheck && (recheck.isSymbolicLink() || !recheck.isFile() || recheck.nlink !== 1)) {
+      throw new ForkctlError(
+        "INVALID_INPUT",
+        `Refusing to overwrite symlink, hardlink, or non-regular artifact file: ${path.relative(canonicalRoot, target)}`,
+      );
+    }
+    await fs.rename(tmp, target);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => undefined);
+    throw err;
+  }
+
+  return path.join(repoRoot, ...dirSegments, filename);
 }
 
 async function snapshotBase(root: string): Promise<string> {
@@ -99,12 +194,11 @@ export async function takeSnapshot(root: string): Promise<SnapshotResult> {
     }
 
     // Now that the stash has been taken and re-applied, materialize the
-    // snapshot directory and write metadata.
-    await fs.mkdir(await snapshotBase(root), { recursive: true });
-    await fs.mkdir(dir);
-    await fs.writeFile(path.join(dir, "pre-head.txt"), preHead + "\n", "utf8");
+    // snapshot directory and write metadata without following symlinks (82a0d56d).
+    await ensureSafeArtifactDir(root, ".forkctl", "snapshots", id);
+    await writeSafeArtifactFile(root, [".forkctl", "snapshots", id], "pre-head.txt", preHead + "\n");
     if (stashRef !== undefined) {
-      await fs.writeFile(path.join(dir, "stash-ref.txt"), stashRef + "\n", "utf8");
+      await writeSafeArtifactFile(root, [".forkctl", "snapshots", id], "stash-ref.txt", stashRef + "\n");
     }
 
     const result: SnapshotResult = { id, dir, mode: "git", preHead };
@@ -114,10 +208,8 @@ export async function takeSnapshot(root: string): Promise<SnapshotResult> {
 
   // Non-git: copy a tree under `tree/` — simpler than tar, portable, and
   // makes rollback trivial. Also works offline.
-  await fs.mkdir(await snapshotBase(root), { recursive: true });
-  await fs.mkdir(dir);
+  await ensureSafeArtifactDir(root, ".forkctl", "snapshots", id, "tree");
   const treeDir = path.join(dir, "tree");
-  await fs.mkdir(treeDir, { recursive: true });
   await copyTree(root, treeDir);
   return { id, dir, mode: "files" };
 }

@@ -17,6 +17,7 @@ import type { VariantSet } from "./variants.js";
 import { matchAnyGlob, type WalkedFile } from "./walk.js";
 import { isAssetNeedingRegen, isLockfile } from "./exclusions.js";
 import { runCommand as run } from "./run-command.js";
+import { writeSafeArtifactFile } from "./snapshot.js";
 
 export interface PostPassOptions {
   repoRoot: string;
@@ -255,9 +256,6 @@ export async function runPostPass(opts: PostPassOptions): Promise<PostPassResult
 
   // 3a) Asset regen manifest.
   if (assetsToRegen.length > 0) {
-    const manifestDir = path.join(opts.repoRoot, ".forkctl");
-    await fs.mkdir(manifestDir, { recursive: true });
-    const manifestPath = path.join(manifestDir, "asset-regen.json");
     const manifest = {
       generatedAt: new Date().toISOString(),
       from: opts.from,
@@ -265,7 +263,12 @@ export async function runPostPass(opts: PostPassOptions): Promise<PostPassResult
       note: "These assets were NOT modified by `forkctl rename`. Regenerate manually with your design pipeline.",
       assets: assetsToRegen,
     };
-    await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+    const manifestPath = await writeSafeArtifactFile(
+      opts.repoRoot,
+      [".forkctl"],
+      "asset-regen.json",
+      JSON.stringify(manifest, null, 2) + "\n",
+    );
     result.assetRegenManifestPath = path.relative(opts.repoRoot, manifestPath).split(path.sep).join("/");
     changes.push({ file: result.assetRegenManifestPath, layer: "post", kind: "asset:manifest", before: "<none>", after: `${assetsToRegen.length} assets listed` });
   }

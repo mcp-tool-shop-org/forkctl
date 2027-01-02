@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureSafeArtifactDir, writeSafeArtifactFile } from "../../src/lib/rename/snapshot.js";
 import { newFixture, seedHardCaseRepo, type FixtureRepo } from "../_helpers/rename-fixtures.js";
 import { renamePlanTool } from "../../src/tools/rename-plan.js";
 import { renameApplyTool } from "../../src/tools/rename-apply.js";
@@ -484,5 +496,88 @@ describe("rename-rollback tool (F7)", () => {
     expect(rb.ok).toBe(true);
     if (rb.ok) expect(rb.data.restoredFrom).toBe(snapshotId);
     expect(readFileSync(fx.resolve("a.md"), "utf8")).toContain("forkable");
+  });
+});
+
+describe("artifact safety & diffPath persistence (82a0d56d, 86240058)", () => {
+  let fx: FixtureRepo;
+  let outsideDir: string | undefined;
+
+  afterEach(() => {
+    fx?.cleanup();
+    if (outsideDir) {
+      rmSync(outsideDir, { recursive: true, force: true });
+      outsideDir = undefined;
+    }
+  });
+
+  it("86240058: persists diffPath inside on-disk .forkctl/rename-plan.json", async () => {
+    fx = newFixture();
+    seedHardCaseRepo(fx);
+    const r = await renamePlanTool.handler(
+      {
+        path: fx.root,
+        from: "forkable",
+        to: "splitshift",
+        layers: ["identity", "textual"],
+        exclude: [],
+        lockfileStrategy: "skip",
+        historyRewrite: false,
+        lspTier: false,
+        preserveComments: false,
+        preserveHistory: true,
+        brand: false,
+      },
+      makeCtx(),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const onDisk = JSON.parse(readFileSync(r.data.planPath, "utf8")) as { diffPath?: string };
+    expect(onDisk.diffPath).toBe(".forkctl/rename-plan.diff");
+    expect(r.data.plan.diffPath).toBe(".forkctl/rename-plan.diff");
+  });
+
+  it("82a0d56d: refuses to overwrite outside canary via symlinked .forkctl directory or hardlinked target", async () => {
+    fx = newFixture();
+    seedHardCaseRepo(fx);
+    outsideDir = mkdtempSync(join(tmpdir(), "forkctl-outside-"));
+    const canary = join(outsideDir, "rename-plan.json");
+    writeFileSync(canary, "CANARY_INTACT\n", "utf8");
+
+    // 1. Symlink / junction .forkctl directory pointing outside the repository root
+    symlinkSync(outsideDir, fx.resolve(".forkctl"), process.platform === "win32" ? "junction" : "dir");
+    const planRes = await renamePlanTool.handler(
+      {
+        path: fx.root,
+        from: "forkable",
+        to: "splitshift",
+        layers: ["identity"],
+        exclude: [],
+        lockfileStrategy: "skip",
+        historyRewrite: false,
+        lspTier: false,
+        preserveComments: false,
+        preserveHistory: true,
+        brand: false,
+      },
+      makeCtx(),
+    );
+    expect(planRes.ok).toBe(false);
+    expect(readFileSync(canary, "utf8")).toBe("CANARY_INTACT\n");
+
+    // 2. Real .forkctl directory with a hardlinked target file (nlink > 1)
+    rmSync(fx.resolve(".forkctl"), { recursive: true, force: true });
+    mkdirSync(fx.resolve(".forkctl"), { recursive: true });
+    linkSync(canary, fx.resolve(".forkctl/rename-plan.json"));
+    await expect(
+      writeSafeArtifactFile(fx.root, [".forkctl"], "rename-plan.json", "{}\n"),
+    ).rejects.toThrow(/symlink, hardlink, or non-regular/);
+    expect(readFileSync(canary, "utf8")).toBe("CANARY_INTACT\n");
+
+    // 3. Rejects traversal segments and unsafe filenames
+    await expect(ensureSafeArtifactDir(fx.root, "..")).rejects.toThrow(/Unsafe artifact path segment/);
+    await expect(writeSafeArtifactFile(fx.root, [".forkctl"], "../escape.json", "{}\n")).rejects.toThrow(
+      /Unsafe artifact filename/,
+    );
   });
 });

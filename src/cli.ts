@@ -1,10 +1,31 @@
 #!/usr/bin/env node
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { dispatch } from "./dispatch.js";
 import { makeContext } from "./context.js";
 import { findTool } from "./tools/registry.js";
 import type { ToolResult } from "./lib/result.js";
 import { VERSION } from "./index.js";
+
+/** Parse a strict non-negative integer flag without truncating trailing text (86240058). */
+function parseStrictInt(value: string, flagName: string): number {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new InvalidArgumentError(`${flagName} must be a non-negative integer (got "${value}")`);
+  }
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n)) {
+    throw new InvalidArgumentError(`${flagName} exceeds safe integer range (got "${value}")`);
+  }
+  return n;
+}
+
+/** Parse a strict boolean flag case-insensitively without coercing invalid text to false (86240058). */
+function parseStrictBool(value: string, flagName: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "true") return true;
+  if (normalized === "false") return false;
+  throw new InvalidArgumentError(`${flagName} must be "true" or "false" (got "${value}")`);
+}
 
 /**
  * CLI surface. Every tool has a subcommand with its primary positional input
@@ -239,7 +260,7 @@ program
   .command("list-forks")
   .description("List forks (yours or of a source repo)")
   .option("-s, --source <source>", "list forks of this source repo")
-  .option("-l, --limit <n>", "max results", (v) => parseInt(v, 10), 100)
+  .option("-l, --limit <n>", "max results", (v) => parseStrictInt(v, "--limit"), 100)
   .option("--json", "raw JSON output")
   .action(async (opts) => {
     const input: Record<string, unknown> = { limit: opts.limit };
@@ -250,17 +271,25 @@ program
 program
   .command("fleet-health")
   .description("Health-check your forks")
-  .option("-l, --limit <n>", "max forks to check", (v) => parseInt(v, 10), 25)
+  .option("-f, --forks <forks...>", "explicit list of forks (owner/repo) to check")
+  .option("-l, --limit <n>", "max forks to check", (v) => parseStrictInt(v, "--limit"), 25)
   .option("--json", "raw JSON output")
   .action(async (opts) => {
-    await run("forkctl_fleet_health", { limit: opts.limit }, opts);
+    const input: Record<string, unknown> = { limit: opts.limit };
+    if (opts.forks) input.forks = Array.isArray(opts.forks) ? opts.forks : [opts.forks];
+    await run("forkctl_fleet_health", input, opts);
   });
 
 program
   .command("batch-sync <forks...>")
   .description("Sync multiple forks in sequence")
   .option("-b, --branch <branch>", "branch override")
-  .option("--fail-fast-after <n>", "stop after this many consecutive failures", (v) => parseInt(v, 10), 3)
+  .option(
+    "--fail-fast-after <n>",
+    "stop after this many consecutive failures",
+    (v) => parseStrictInt(v, "--fail-fast-after"),
+    3,
+  )
   .option("--json", "raw JSON output")
   .action(async (forks, opts) => {
     const input: Record<string, unknown> = { forks, failFastAfter: opts.failFastAfter };
@@ -282,14 +311,20 @@ program
   .description("Query the audit log")
   .option("-t, --tool <tool>", "filter by tool name")
   .option("-o, --operation-id <id>", "filter by operation id")
-  .option("--ok <bool>", "filter by ok flag (true|false)")
-  .option("-l, --limit <n>", "max entries", (v) => parseInt(v, 10), 50)
+  .option("--ok <bool>", "filter by ok flag (true|false)", (v) => parseStrictBool(v, "--ok"))
+  .option(
+    "--since-ms <ms>",
+    "earliest audit timestamp in milliseconds since Unix epoch",
+    (v) => parseStrictInt(v, "--since-ms"),
+  )
+  .option("-l, --limit <n>", "max entries", (v) => parseStrictInt(v, "--limit"), 50)
   .option("--json", "raw JSON output")
   .action(async (opts) => {
     const input: Record<string, unknown> = { limit: opts.limit };
     if (opts.tool) input.tool = opts.tool;
     if (opts.operationId) input.operationId = opts.operationId;
-    if (opts.ok !== undefined) input.ok = opts.ok === "true";
+    if (opts.ok !== undefined) input.ok = opts.ok;
+    if (opts.sinceMs !== undefined) input.sinceMs = opts.sinceMs;
     await run("forkctl_audit_log", input, opts);
   });
 
@@ -307,6 +342,7 @@ renameCmd
   .option("--exclude <globs...>", "additional glob patterns to skip")
   .option("--lockfile-strategy <strategy>", "regenerate | skip", "skip")
   .option("--preserve-comments", "skip comment rewrites in source code", false)
+  .option("--no-preserve-history", "also rewrite historical changelog entries")
   .option("--deep-ts", "enable ts-morph deep TS pass (default: auto)")
   .option("--no-deep-ts", "force-disable ts-morph deep TS pass")
   .option("--brand", "product-brand mode — emit per-category hit counts in the plan", false)
@@ -322,6 +358,7 @@ renameCmd
       to: opts.to,
       lockfileStrategy: opts.lockfileStrategy,
       preserveComments: !!opts.preserveComments,
+      preserveHistory: opts.preserveHistory !== false,
       brand: !!opts.brand,
     };
     if (opts.layers) input.layers = String(opts.layers).split(",").map((s) => s.trim()).filter(Boolean);

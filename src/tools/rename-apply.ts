@@ -9,7 +9,7 @@ import { runSymbolsPass } from "../lib/rename/symbols.js";
 import { runDeepTsPass } from "../lib/rename/deep-ts.js";
 import { runTextualPass } from "../lib/rename/textual.js";
 import { runPostPass } from "../lib/rename/post.js";
-import { gcSnapshots, takeSnapshot } from "../lib/rename/snapshot.js";
+import { gcSnapshots, takeSnapshot, writeSafeArtifactFile } from "../lib/rename/snapshot.js";
 import { buildVariantSet } from "../lib/rename/variants.js";
 import { buildLanguageManifest, walkRepo } from "../lib/rename/walk.js";
 import {
@@ -238,13 +238,12 @@ export const renameApplyTool: ToolDescriptor<RenameApplyInput, RenameApplyOutput
         perLayer,
         warnings,
       };
-      // Persist receipt for audit/rollback.
-      const receiptDir = path.join(repoRoot, ".forkctl");
-      await fs.mkdir(receiptDir, { recursive: true });
-      await fs.writeFile(
-        path.join(receiptDir, "rename-receipt.json"),
+      // Persist receipt for audit/rollback without following symlinks (82a0d56d).
+      await writeSafeArtifactFile(
+        repoRoot,
+        [".forkctl"],
+        "rename-receipt.json",
         JSON.stringify(receipt, null, 2) + "\n",
-        "utf8",
       );
       logger.info("apply-complete", { filesChanged, layers: layersApplied.length });
       return { receipt };
